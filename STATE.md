@@ -109,16 +109,14 @@
 - テスト 93件・534項目、test_week・test_month（10月の本物）OK。画面は 1440・375 で確かめた
 
 ## 本人待ち
-- `make_forms.gs` を Apps Script に貼り直して `simplifyForms` を1回流す（手順は forms/README.md「1月分から」）。パートナー会社へ「領収書の提出」の URL を送る
+- フォームを作る：`make_forms.gs` を Apps Script に貼って `makeAll`（まだ作っていないとき。最初から軽い形の5つ）か `simplifyForms`（前の版があるとき。URL は同じ）。どちらを流しても同じ形になる（偽のフォームで両方確かめた）。手順は forms/README.md → 実行ログの URL を Claude に貼る → 公開ページで確かめ、スタッフ・パートナー会社への案内の文を作る
 - 上の直しを GitHub に push するか（本番には 12/11 21:53 に出した）
 - （済）12/11 18:37 本人の依頼で DX開発が main baf664c を本番に出した（入れ替えだけ・バックアップ gyomu-db-20261211-183757・移行 0009・0010・点検 NG なし）。外から確かめた：std.css・std.js・app.js が main と同じ、/login 200、/prep はログインへ。e299735 もこれで本番に入った
 - （済）招待のリンクでパスワードを決める・「設定」でひな形3つ（19:08 の点検で3つとも OK）。次は「提出ファイル」で 12月の関信越 費用報告書の表を置く・sync.gs に APP_URL と FORM_SECRET → フォームから1件送って届くか（Apps Script から 8443 に届くかはここで確かめる）
 - LINE：本番に届いたのは 16:35（手で1回送った分）が最後。30分おきの取り込み（line-sync の every30.command）が動いていない（手元に取り込みの記録が無く、LINE の保存は 11:55 が最後）。動かすのは本人（Claude は起動しない）
 - 画面の決まり：TL 回収の全画面には 12/11 に当てた（本人「同じ感じに」）。19:08 本番に出した（ed0d233・バックアップ gyomu-db-20261211-190800・点検 NG なし・外から std.css が main と同じこと、ログイン画面が新しい見た目なことを確かめた）。請求書チェッカー（別のアプリ）にも当てるかは本人待ち
-- `projects/frontier-expense/forms/make_forms.gs` を本人が流す（役割・移動時間の質問、領収書・請求書・協力会社のフォームに写真の質問を足す）→ フォームの URL を貼る
 - `apps-script/sync.gs` を置き、APP_URL・FORM_SECRET を入れる
 - 検収リストの「本人に聞くこと」（前の担当が抜けたあとの提出先・費用報告書の形 ほか）
-- フォームの「泊まった（会社が取った宿）」は、`make_forms.gs` の `makeAll` を流し直すと前の版のフォームにも足される
 - 2回目からの入れ替えも本人の OK のあと DX開発が（`SSH_KEY=… deploy/push.sh root@<サーバー>`）。手順は `docs/production.md`
 - Mac のバックアップの取りに行き（`deploy/mac/install-backup-pull.sh`）を入れるかは本人の OK のあと
 

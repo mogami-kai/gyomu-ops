@@ -75,6 +75,18 @@ final class SplitTest extends DbTestCase
         $this->assertStringStartsWith('=IF(O5', (string) $c['N5'], '自動車料金は原本の式のまま');
     }
 
+    /** 点検の層：誰が直すか（本人に聞く／事務が入れる） */
+    public function testWhoFixesIt(): void
+    {
+        $this->assertSame('', \App\Expense\Prep::by('ok', true, true), '直すことが無い行は誰でもない');
+        $this->assertSame('self', \App\Expense\Prep::by('unsub', true, false));
+        $this->assertSame('office', \App\Expense\Prep::by('ng', false, true));
+        $this->assertSame('both', \App\Expense\Prep::by('chk', true, true));
+        $this->assertTrue(\App\Expense\Prep::office('同じ領収書が2回届いている（ホテル 9,000円。片方を消すか、別の物か確かめる）'));
+        $this->assertTrue(\App\Expense\Prep::office('有料道路・駐車場・車 2,000円：首都圏の内訳書に欄が無いので鉄道運賃に入れている（先方に書き方を確かめる）'));
+        $this->assertFalse(\App\Expense\Prep::office('起点か終点が空'));
+    }
+
     public function testSameReceiptTwice(): void
     {
         Ledger::add('木村 葵');

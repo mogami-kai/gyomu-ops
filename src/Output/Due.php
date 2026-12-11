@@ -158,6 +158,7 @@ final class Due
                 'name' => $kind === 'ss' ? '【' . $label . '】首都圏交通費等内訳書' : self::NAME[$kind], 'sub' => $sub,
                 'cad' => $kind === 'kr' ? '週次' : '月次', 'st' => $st, 'why' => $why, 'ended' => $ended,
                 'can' => $why === [] && $kind !== 'ss', 'tot' => self::totals($lines), 'n' => count($lines),
+                'stop' => count($ng) + ($kind !== 'ss' ? count($unknown) : 0),
                 'checks' => [
                     ['未解決の不備', $ng === [] ? 'ok' : 'ng', $ng === [] ? 'なし' : count($ng) . '件（直すまで作れない）'],
                     ['確認待ち', $chk === [] ? 'ok' : 'chk', $chk === [] ? 'なし' : count($chk) . '件（ファイルの「確かめること」に入る）'],
@@ -171,7 +172,7 @@ final class Due
         return $out;
     }
 
-    private static function entryIn(string $kind, string $period, ?string $label, array $e): bool
+    public static function entryIn(string $kind, string $period, ?string $label, array $e): bool
     {
         return match ($kind) {
             'kr' => $e['area'] === '関信越' && $e['sep'] === null && Week::part($e['period'])[2] <= Week::part($period)[2],

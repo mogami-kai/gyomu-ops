@@ -255,6 +255,22 @@
 .std .seg button[aria-selected=true] .cnt{background:rgba(255,255,255,.2);color:#fff}
 .std .cnt:empty{display:none}
 .std .wstat{margin:0;font-size:13px;color:var(--sub)}
+.std .ostrip{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:0 0 16px}
+.std .ostrip .oi{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid var(--edge);border-radius:8px;background:var(--w);min-height:48px}
+.std .ostrip .on{display:flex;flex-direction:column;font-size:13px;font-weight:600;color:var(--ink);line-height:1.3}
+.std .ostrip .on .sub{font-weight:400;font-size:12px;color:var(--sub)}
+.std .ostrip .oa{display:flex;align-items:center;gap:8px;font-size:13px}
+.std .ostrip .oa .ok{color:var(--ok);font-weight:600}
+.std .ostrip .oa a.ok{color:var(--navy);font-weight:400}
+.std .ostrip .oa .sub{font-size:12px;color:var(--sub)}
+.std .ostrip .ostop{height:32px;padding:0 10px;border:1px solid var(--ng);border-radius:6px;background:var(--w);color:var(--ng);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.std .ostrip .ostop[aria-pressed=true]{background:var(--ng);color:#fff}
+.std .ostrip .osent{align-self:center;font-size:12px;color:var(--sub);padding:0 4px}
+@media (max-width:767px){.std .ostrip .oi{flex:1 1 100%;justify-content:space-between}.std .ostrip .ostop{height:44px}}
+.std .wstat .byf{border:0;background:none;padding:0 2px;color:var(--navy);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.std .wstat .byf[aria-pressed=true]{font-weight:700;text-decoration-thickness:2px}
+.std .c-st .by{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--edge);border-radius:4px;font-size:11px;line-height:18px;color:var(--sub);vertical-align:1px}
+.std .c-st .by.office,.std .c-st .by.both{border-color:#c9d3e6;color:var(--navy)}
 .std .tools{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .std .tools .fbox{flex:1;min-width:280px}
 .std .chips{display:inline-flex;gap:4px}

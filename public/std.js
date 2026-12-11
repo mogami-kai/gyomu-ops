@@ -48,12 +48,15 @@
 
   const prep = $('#prep');
   if (prep) {
-    const F = { q: '', week: 'all', st: 'open', view: prep.dataset.view, area: prep.dataset.area || '' };
+    const F = { q: '', week: 'all', st: 'open', by: '', file: '', view: prep.dataset.view, area: prep.dataset.area || '' };
     const OPEN = ['ng', 'chk', 'unsub'];
     const list = () => $(F.view === 'hotel' ? '#lHotel' : '#lTravel');
     const rows = () => $$('.row', list());
     const inScope = (r) => (!F.area || r.dataset.area === F.area) && (F.week === 'all' || r.dataset.week === F.week) && (!F.q || r.dataset.q.includes(F.q));
     const match = (st) => F.st === 'all' || (F.st === 'open' ? OPEN.includes(st) : F.st === 'ok' ? st === 'ok' || st === 'done' : st === F.st);
+    const byOk = (r) => !F.by || r.dataset.by === F.by || r.dataset.by === 'both';
+    const fileOk = (r) => r.dataset.block === '1' && r.dataset.files.split(' ').includes(F.file);
+    const want = (r) => byOk(r) && (F.file ? fileOk(r) : OPEN.includes(r.dataset.st));
 
     // 催促：選んだ行から、自社あて1つ・パートナー会社ごとに1つの文
     const bar = () => {
@@ -65,34 +68,44 @@
       $('#lTravel').hidden = F.view !== 'travel';
       $('#lHotel').hidden = F.view !== 'hotel';
       for (const b of $$('button[data-view]', prep)) b.setAttribute('aria-selected', String(b.dataset.view === F.view));
-      for (const b of $$('.chips button')) b.setAttribute('aria-pressed', String(b.dataset.st === F.st));
+      for (const b of $$('.chips button')) b.setAttribute('aria-pressed', String(b.dataset.st === F.st && !F.file));
+      for (const b of $$('.ostop')) b.setAttribute('aria-pressed', String(b.dataset.file === F.file));
       let n = 0;
-      const people = new Set(); const open = new Set();
+      const people = new Set(); const open = new Set(); const by = { self: new Set(), office: new Set() };
       const pay = [0, 0, 0];
       for (const r of rows()) {
         const scope = inScope(r);
-        const hit = scope && match(r.dataset.st);
+        const hit = scope && byOk(r) && (F.file ? fileOk(r) : match(r.dataset.st));
         r.hidden = !hit;
         if (hit) n++;
         if (scope) {
           people.add(r.dataset.who);
           if (OPEN.includes(r.dataset.st)) open.add(r.dataset.who);
+          for (const k of ['self', 'office']) if (r.dataset.by === k || r.dataset.by === 'both') by[k].add(r.dataset.who);
           if (r.dataset.pay) r.dataset.pay.split(',').forEach((v, i) => { pay[i] += Number(v); });
         }
       }
       for (const g of $$('.gh', list())) g.hidden = !rows().some((r) => !r.hidden && r.dataset.week === g.dataset.week);
       for (const v of ['travel', 'hotel']) {
-        const c = $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => inScope(r) && OPEN.includes(r.dataset.st)).length;
+        const c = $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => inScope(r) && want(r)).length;
         $(`[data-cnt="${v}"]`).textContent = c || '';
       }
-      $('#wstat').textContent = `対象者 ${people.size}名・要対応 ${open.size}名・確認済 ${people.size - open.size}名`;
+      const w = $('#wstat');
+      w.replaceChildren(`対象者 ${people.size}名・要対応 ${open.size}名（`);
+      [['self', '本人に聞く'], ['office', '事務が入れる']].forEach(([k, t], i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'byf'; b.dataset.by = k; b.setAttribute('aria-pressed', String(F.by === k));
+        b.textContent = `${t} ${by[k].size}名`;
+        w.append(...(i ? ['・', b] : [b]));
+      });
+      w.append(`）・確認済 ${people.size - open.size}名`);
       const p = $('#payer');
       p.hidden = F.view !== 'hotel';
       $('[data-pay="all"]', p).textContent = yen(pay[0] + pay[1] + pay[2]);
       pay.forEach((v, i) => { $(`[data-pay="${i}"]`, p).textContent = yen(v); });
       const empty = $('#empty');
       empty.hidden = n > 0;
-      empty.textContent = rows().length === 0 ? (F.view === 'hotel' ? 'この月に泊まった申請はありません。' : 'この月の申請はまだありません。') : (F.st === 'open' ? '要対応はありません。' : '該当する行はありません。');
+      empty.textContent = rows().length === 0 ? (F.view === 'hotel' ? 'この月に泊まった申請はありません。' : 'この月の申請はまだありません。') : F.file ? 'このファイルを止めている行は、もう一方のタブにあります。' : (F.st === 'open' && !F.by ? '要対応はありません。' : '該当する行はありません。');
       $('.lh.l').hidden = n === 0;
       bar();
     };
@@ -188,7 +201,16 @@
       const t = e.target;
       let b;
       if ((b = t.closest('button[data-view]'))) { setView(b.dataset.view); return; }
-      if ((b = t.closest('.chips button'))) { F.st = b.dataset.st; render(); return; }
+      if ((b = t.closest('.chips button'))) { F.st = b.dataset.st; F.by = ''; F.file = ''; render(); return; }
+      if ((b = t.closest('.ostop'))) {
+        F.file = F.file === b.dataset.file ? '' : b.dataset.file;
+        F.st = 'open'; F.by = '';
+        const hits = (v) => $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => fileOk(r)).length;
+        if (F.file && !hits(F.view) && hits(F.view === 'hotel' ? 'travel' : 'hotel')) { setView(F.view === 'hotel' ? 'travel' : 'hotel'); } else { render(); }
+        prep.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        return;
+      }
+      if ((b = t.closest('.byf'))) { F.by = F.by === b.dataset.by ? '' : b.dataset.by; if (F.by) F.st = 'open'; render(); return; }
       if ((b = t.closest('[data-open]'))) { opener = b; fill(b.dataset.open); return; }
       if (t.closest('[data-next]')) { const x = nextOpen(cur); if (x) fill(x); return; }
       if (t.closest('[data-close]') || t.closest('#bd')) { closeDr(); return; }

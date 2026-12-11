@@ -20,12 +20,14 @@ final class Prep
     {
         $f = Flow::data();
         $periods = array_column($f['d']['weeks'], 'period');
+        $book = (bool) \App\Output\Templates::state('kanshinetsu_report')['ok'];
         View::page('提出前整理', 'prep', $f + [
             'std' => true,
             'names_at' => \App\Import\LineNames::latest(),
             'reminded' => P::reminded($periods),
             'log' => ChangeLog::forWeeks($periods),
             'view' => Http::query('v') === 'hotel' ? 'hotel' : 'travel',
+            'due' => array_values(array_filter(\App\Output\Due::month($f['m'], $f['d']['entries'], $f['d']['weeks'], date('Y-m-d'), $book), fn($x) => $x['kind'] !== 'ss')),
         ], 'prep');
     }
 

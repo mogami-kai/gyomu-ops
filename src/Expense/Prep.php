@@ -41,7 +41,7 @@ final class Prep
             return ['travel' => $where . '　' . Reminder::days($e['u']['days']) . '：' . ($kan ? 'シフトークの交通費が未入力' : '交通費・宿泊費の申請（Googleフォーム）が未入力'), 'hotel' => null];
         }
         $l = $e['line'];
-        $mine = static fn(string $s): bool => !array_filter(self::OFFICE, fn($o) => str_starts_with($s, $o)) && !str_contains($s, '旧フォームに欄が無');
+        $mine = static fn(string $s): bool => !self::office($s);
         $say = static function (string $s): string {
             $w = self::short($s);
             if (preg_match('/^(\d+)日分不足/u', $s, $m)) {
@@ -63,13 +63,34 @@ final class Prep
             $out['travel'] = $t === [] ? null : $where . '　' . $span . '：' . implode('・', $t);
         }
         // 領収書が届いていれば、宿の名前と額は事務が領収書から入れる（本人には聞かない）
-        $office = str_starts_with($hc['say'] ?? '', '会社') || str_contains($hc['say'] ?? '', '何人分') || (str_starts_with($hc['say'] ?? '', '宿の名前と額') && ($hc['rc'] ?? []) !== []);
-        if ($hc !== null && in_array($hc['st'], ['ng', 'chk'], true) && !$office) {
+        if ($hc !== null && in_array($hc['st'], ['ng', 'chk'], true) && !self::hotelOffice($hc)) {
             $h = str_starts_with($hc['say'], '宿泊費がまだ') || str_starts_with($hc['say'], '宿がまだ') ? '宿泊金額・泊数とホテルの領収書'
                 : (str_starts_with($hc['say'], '領収書が無い') || str_starts_with($hc['say'], '宿の名前と額') ? 'ホテルの領収書' : (str_starts_with($hc['say'], '領収書の額と違う') ? 'ホテルの領収書と申請額が合わない' : $say($hc['say'])));
             $out['hotel'] = $where . '　' . $span . '：' . $h;
         }
         return $out;
+    }
+
+    /** 事務の側で直す確認事項か（本人には聞かない） */
+    public static function office(string $s): bool
+    {
+        return (bool) array_filter(self::OFFICE, fn($o) => str_starts_with($s, $o)) || str_contains($s, '旧フォームに欄が無');
+    }
+
+    /** 宿の確認が事務の側か：会社・パートナーが払った宿、何人分かの領収書、領収書が届いていて名前と額を入れるだけ */
+    public static function hotelOffice(?array $hc): bool
+    {
+        $say = (string) ($hc['say'] ?? '');
+        return $hc !== null && (str_starts_with($say, '会社') || str_contains($say, '何人分') || (str_starts_with($say, '宿の名前と額') && ($hc['rc'] ?? []) !== []));
+    }
+
+    /** 誰が直すか：self＝本人に聞く／office＝事務が入れる／both／''（直すことが無い） */
+    public static function by(string $st, bool $ask, bool $office): string
+    {
+        if (!in_array($st, ['ng', 'chk', 'unsub'], true)) {
+            return '';
+        }
+        return $ask && $office ? 'both' : ($office ? 'office' : 'self');
     }
 
     /** 前に催促した時（人×週×交通費/宿泊費） @return array<string,string> 'who|period|kind' → 日時 */

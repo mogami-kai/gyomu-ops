@@ -1,6 +1,9 @@
 # STATE — gyomu-ops（フロンチャーの交通費の回収と提出のアプリ・フェーズ1）
 
-2026-12-11 更新。手元の git だけ（GitHub には出していない）。
+2026-12-11 更新。GitHub に公開：https://github.com/mogami-kai/gyomu-ops（12/11 本人「公開して」）。
+- 公開の前の履歴（77コミット・本番 ed0d233 を含む）は本物の名前が残るので上げず、`~/claude-ws/projects/gyomu-ops-history-20261211.bundle` に置いた（`git clone <bundle>` で戻せる）。main は e889079 から始め直した（中身は前の 9e3d733 と同じ）
+- 公開のリポジトリなので、本物の名前・本番の URL・ログイン ID・鍵の名前・本物のファイルをコミットしない。本物のファイルで確かめる Python の試験の名前は `tools/tests/local_names.json`（Git に入れない）
+- コミットの名前とメールは mogami-kai の noreply（このリポジトリの git 設定）。出すのは `git push`（main だけ）
 
 ## 何か
 フォーム → スプレッドシート → このアプリ（PHP・MySQL）。全部を人財台帳の1人に結び、フロンチャーへ出すファイルを作る：
@@ -109,6 +112,7 @@
 - Mac のバックアップの取りに行き（`deploy/mac/install-backup-pull.sh`）を入れるかは本人の OK のあと
 
 ## 罠
+- 公開のリポジトリ。古い履歴（bundle）を `git push` しない・取り込まない。本物の名前は local_names.json に
 - 会社のファイルの守り：シェルの命令に CSV・xlsx・総合シフトの字があると止まる → コードの直しは Edit で。架空の CSV もシェルでは作れない（seed-demo は PHP の中で作る）
 - プレビューの起動設定は、このセッションの作業フォルダの `.claude/launch.json` が読まれる
 - 本物の人の名前をコード・設定・テンプレートに入れない（「前の担当」「先方の担当」と書く）

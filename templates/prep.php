@@ -309,10 +309,12 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
       $dup = $l['cands'] !== [] && !$l['picked'];
       $soft = $l['soft'] !== [] && $l['hard'] === [] && ($l['mark']['state'] ?? '') !== 'done';
       $rt = Reminder::returnText($l, $e['period']);
-      $defPay = $l['source'] !== 'shiftalk' && empty($l['old']) && !$l['co_hotel'] && $l['own_hotel'] > 0 ? 'person' : (Reminder::company($e['pid']) !== null ? 'partner' : 'company');
+      $hr = array_values(array_filter($l['receipts'], fn($r) => Receipts::field($r['kind']) === 'hotel_amt'))[0] ?? null;
+      $defPay = ($hr['paid'] ?? '') !== '' ? $hr['paid']
+          : ($l['source'] !== 'shiftalk' && empty($l['old']) && !$l['co_hotel'] && $l['own_hotel'] > 0 ? 'person' : (Reminder::company($e['pid']) !== null ? 'partner' : 'company'));
       $hotelForm = '<form method="post" action="/expenses/hotel" class="blk">' . csrf_field() . $hidden($e)
         . '<span class="lbl">宿（領収書のとおり）</span><div class="frm">'
-        . '<label class="full">ホテル名<input name="hotel" required maxlength="120"></label>'
+        . '<label class="full">ホテル名<input name="hotel" required maxlength="120" value="' . h($hr['hotel'] ?? '') . '"></label>'
         . '<label>泊数<input name="nights" type="number" min="1" inputmode="numeric" value="' . max(1, (int) $l['nights']) . '">泊</label>'
         . '<label>額<input name="amount" inputmode="numeric" required value="' . ($rh > 0 && $l['hotels'] === [] && $l['co_hotels'] === [] ? $rh : '') . '">円</label>'
         . '<label>支払区分<select name="paid_by">' . implode('', array_map(fn($v, $w) => '<option value="' . $v . '"' . ($v === $defPay ? ' selected' : '') . '>' . $w . '</option>', ['company', 'partner', 'person'], ['会社手配・会社負担', 'パートナー負担', '個人立替'])) . '</select></label>'

@@ -76,6 +76,28 @@ final class LeanFormTest extends DbTestCase
         $this->assertTrue(Prep::office($days[0]));
     }
 
+    /** 領収書のフォームを1つに：パートナー会社が取った宿も「払った人」で分かる（何人分かは1行に1人） */
+    public function testOneReceiptFormSaysWhoPaid(): void
+    {
+        foreach (['上田 空', '森 奏'] as $n) {
+            Ledger::add($n);
+        }
+        foreach (['上田 空' => 'n1', '森 奏' => 'n2'] as $n => $id) {
+            $this->travel($id, $n, 'ジョーシン 太田イオンモール店', ['ホテルに泊まりましたか' => '泊まった（会社・パートナーが取った）', 'ホテルと店の間の片道運賃' => '0']);
+        }
+        FormInbox::accept(['form' => 'receipt', 'response_id' => 'rc1', 'email' => 'partner@example.com', 'submitted_at' => '2026-12-07 11:00:00', 'answers' => [
+            '誰の分か（名前）' => "上田 空\n森 奏", '払った人' => 'パートナー会社', '会社名（パートナー会社のとき）' => '株式会社見本', '案件先' => 'フロンチャー',
+            '稼働店舗' => 'ジョーシン 太田イオンモール店', '種類' => 'ホテル', '利用した日' => '2026-12-03', '泊数（ホテルのときだけ）' => '2',
+            'ホテル名（ホテルのときだけ）' => 'ホテル見本', '金額（税込）' => '28000']]);
+        $pk = (int) \App\Db::value("SELECT id FROM form_responses WHERE response_id = 'rc1'");
+        \App\Db::exec('INSERT INTO form_files (response_pk, question, file_id, name, mime, bytes, sha256, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$pk, '写真', 'rc1', 'rc1.pdf', 'application/pdf', 10, hash('sha256', 'rc1'), 'rc1.pdf']);
+        $r = $this->lines()['森 奏']['receipts'][0] ?? null;
+        $this->assertNotNull($r, '何人分かの領収書が、名前で両方の行に付く');
+        $this->assertSame(['partner', true, 'ホテル見本', 2], [$r['paid'], $r['partner'], $r['hotel'], $r['people']]);
+        $this->assertSame(['person', 'company', ''], [\App\Expense\Receipts::paid('自分（立替）'), \App\Expense\Receipts::paid('TRENDLINKS'), \App\Expense\Receipts::paid('')]);
+    }
+
     public function testOfficeFillsWhatTheFormDoesNotAsk(): void
     {
         $pid = Ledger::add('上田 空');

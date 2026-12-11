@@ -69,12 +69,26 @@ final class Receipts
         $file = rtrim((string) \App\Config::get('storage_dir'), '/') . '/' . $r['path'];
         $size = preg_match('/\.(jpe?g|png|gif|webp)$/i', (string) $r['path']) && is_file($file) ? @getimagesize($file) : false;
         $people = $partner ? count(array_filter(preg_split('/[\r\n、,，・]+/u', FormSpec::text($a['泊まった人の名前（全員）'] ?? '')) ?: [], fn($x) => trim($x) !== '')) : $people;
+        // 1月からの領収書のフォームは、パートナー会社の分も同じフォームで「払った人」を聞く
+        $paid = $partner ? 'partner' : self::paid(FormSpec::text($a['払った人'] ?? ''));
         return [
-            'id' => (int) $r['id'], 'name' => (string) $r['name'], 'path' => (string) $r['path'], 'sha' => (string) ($r['sha256'] ?? ''), 'date' => $d, 'partner' => $partner, 'people' => max(1, $people),
+            'id' => (int) $r['id'], 'name' => (string) $r['name'], 'path' => (string) $r['path'], 'sha' => (string) ($r['sha256'] ?? ''), 'date' => $d, 'partner' => $paid === 'partner', 'people' => max(1, $people),
+            'paid' => $paid, 'hotel' => FormSpec::text($a['ホテル名（ホテルのときだけ）'] ?? ''),
             'kind' => FormSpec::text($a['種類'] ?? ''), 'amount' => FormSpec::int($a['金額（税込）'] ?? ''),
             'line' => FormSpec::text($a['取得元'] ?? '') === 'LINE',
             'small' => $size !== false && max($size[0], $size[1]) < self::MIN_SIDE,
         ];
+    }
+
+    /** 「払った人」の答え → 宿の支払区分（person / company / partner）。答えが無ければ '' */
+    public static function paid(string $answer): string
+    {
+        return match (true) {
+            str_starts_with($answer, 'パートナー') => 'partner',
+            str_starts_with($answer, 'TRENDLINKS') => 'company',
+            str_starts_with($answer, '自分') => 'person',
+            default => '',
+        };
     }
 
     /** 領収書の種類 → 申請のどの欄か */

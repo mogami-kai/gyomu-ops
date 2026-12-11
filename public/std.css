@@ -496,3 +496,30 @@
   .std .l>.c-sel{margin:0;padding:0;min-height:44px;cursor:pointer}
   .std .l>.c-name{left:44px;border-right:1px solid var(--edge)}
 }
+/* メニュー：上の帯は大カテゴリー（経費・人の手配など）だけ。小カテゴリーは画面の上のタブ（.subnav）。スマホの ☰ では大の下に小を並べ、1回で行ける */
+.std .cat{display:flex}
+.std .cat-h{display:flex;align-items:center;padding:0 16px;color:var(--sub);font-weight:600;text-decoration:none;white-space:nowrap}
+.std .cat-h:hover{background:var(--hov);color:var(--ink)}
+.std .cat.cur>.cat-h{color:var(--ink);box-shadow:inset 0 -2px var(--navy)}
+.std .cat-sub{display:none}
+.std .grp-pop a.on{font-weight:600}
+.std .subnav{margin:-8px 0 16px}
+.std .fhead h1 .farea{margin-left:8px;font-size:14px;font-weight:400}
+@media (max-width:760px){
+  .std .cat{flex-direction:column}
+  .std .cat-h{min-height:44px;padding:0 16px;color:var(--ink);background:var(--head);box-shadow:none!important;border-top:1px solid var(--line)}
+  .std .cat.cur>.cat-h{color:var(--navy)}
+  .std .cat-sub{display:flex;flex-direction:column}
+  .std .cat-sub a{display:flex;align-items:center;min-height:44px;padding:0 16px 0 32px;color:var(--ink);text-decoration:none;border-top:1px solid var(--line)}
+  .std .cat-sub a[aria-current=page]{color:var(--navy);font-weight:600;box-shadow:inset 3px 0 var(--navy)}
+  .std .subnav{margin:-4px 0 12px}
+}
+.std .ptext{margin:-8px 24px 16px}
+@media (max-width:760px){.std .ptext{margin:-8px 16px 16px}.std .ptext .sbtn{width:100%}}
+.std .subnav a{font-size:15px}
+.std .subnav a[aria-current=page]{color:var(--navy)}
+@media (max-width:760px){
+  .std .subnav a{font-size:14px}
+  .std .grp.me>.grp-h{min-height:44px;padding:0 16px;color:var(--sub)}
+  .std .grp.me .grp-pop a{min-height:44px;display:flex;align-items:center;padding:0 16px 0 32px}
+}

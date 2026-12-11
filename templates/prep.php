@@ -138,11 +138,16 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
       <select id="fWeek" aria-label="提出回"><option value="all">全週</option><?php foreach ($d['weeks'] as $w): ?><option value="<?= h($w['period']) ?>"><?= h($w['label']) ?></option><?php endforeach; ?></select>
     </div>
   </div>
-  <div class="payer" id="payer" hidden>
+  <div id="payer" hidden>
+  <div class="payer">
     <div><span class="lb">宿泊費</span><b data-pay="all"></b></div>
     <div><span class="lb">会社手配・会社負担</span><b data-pay="1"></b></div>
     <div><span class="lb">個人立替</span><b data-pay="0"></b></div>
     <div><span class="lb">パートナー負担</span><b data-pay="2"></b></div>
+  </div>
+  <?php if ($d['weeks'] !== []): $pw = $d['weeks'][count($d['weeks']) - 1]; ?>
+  <div class="ptext"><textarea id="ptext" hidden readonly><?= h(\App\Expense\Reminder::partnerText($pw['period'])) ?></textarea><button type="button" class="sbtn sm" data-copy="ptext">協力会社への宿の頼み方をコピー（<?= h($pw['label']) ?>）</button></div>
+  <?php endif; ?>
   </div>
   <div class="sheet">
   <div class="lh l"><span class="c-sel"></span><span class="c-name">氏名</span><span>店舗</span><span>期間</span><span>内訳</span><span class="num">金額</span><span>状況</span><span>担当</span><span>理由</span><span>催促</span></div>

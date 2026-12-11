@@ -19,20 +19,17 @@
   <?php if (!$bare): ?>
   <button type="button" class="nav-btn" aria-controls="site-nav" aria-expanded="false" aria-label="メニュー">☰</button>
   <nav class="nav" id="site-nav" aria-label="メニュー">
-  <?php foreach (View::MENU as [$label, $items]): $items = array_values(array_filter($items, fn($i) => Auth::can('admin') || !in_array($i[2], View::ADMIN, true))); $on = fn(array $i): bool => $tab === $i[2] || in_array($tab, $i[3] ?? [], true); $cur = (bool) array_filter($items, $on); if ($items === []) continue; ?>
-    <div class="grp<?= $cur ? ' cur' : '' ?>">
-      <button type="button" class="grp-h" aria-expanded="false"><?= h($label) ?></button>
-      <div class="grp-pop">
-        <?php foreach ($items as $i): [$href, $name] = $i; ?>
-        <a href="<?= h($href) ?>"<?= $on($i) ? ' class="on" aria-current="page"' : '' ?>><?= h($name) ?></a>
-        <?php endforeach; ?>
-      </div>
+  <?php foreach (View::MENU as [$label, $entry, $items]): if (in_array($items[0][2], View::ADMIN, true)) continue; $cur = in_array($tab, array_column($items, 2), true); ?>
+    <div class="cat<?= $cur ? ' cur' : '' ?>">
+      <a class="cat-h" href="<?= h($entry) ?>"<?= $cur ? ' aria-current="true"' : '' ?>><?= h($label) ?></a>
+      <?php if (count($items) > 1): ?><div class="cat-sub"><?php foreach ($items as $i): ?><a href="<?= h(View::subHref($i, $tab)) ?>"<?= $tab === $i[2] ? ' aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; ?></div><?php endif; ?>
     </div>
   <?php endforeach; ?>
-    <div class="grp me">
+    <div class="grp me<?= in_array($tab, View::ADMIN, true) ? ' cur' : '' ?>">
       <button type="button" class="grp-h" aria-expanded="false"><?= h($me['name']) ?></button>
       <div class="grp-pop">
         <span class="who"><?= h(\App\Users\Users::ROLES[$me['role']] ?? '') ?>・<?= h($me['login']) ?></span>
+        <?php if (Auth::can('admin')): foreach (View::category('users')[2] as $i): ?><a href="<?= h($i[0]) ?>"<?= $tab === $i[2] ? ' class="on" aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; endif; ?>
         <form method="post" action="/logout"><?= csrf_field() ?><button>ログアウト</button></form>
       </div>
     </div>
@@ -41,6 +38,9 @@
   <?php endif; ?>
 </header>
 <main>
+<?php $cat = $bare ? null : View::category($tab); if ($cat !== null && count($cat[2]) > 1): ?>
+<nav class="ftabs subnav" aria-label="<?= h($cat[0]) ?>"><?php foreach ($cat[2] as $i): ?><a href="<?= h(View::subHref($i, $tab)) ?>"<?= $tab === $i[2] ? ' aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; ?></nav>
+<?php endif; ?>
 <?php if (!empty($lineStale)): ?>
   <div class="flash error stale" role="alert">LINE が <?= h($lineStale) ?> から届いていません（Mac の30分おきの取り込みが止まっている）。止まっている間は、未提出と「実施報告が無い日」が正しく出ません。</div>
 <?php endif; ?>

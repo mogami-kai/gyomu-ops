@@ -7,12 +7,37 @@ use App\Db;
 
 final class View
 {
-    /** メニュー：大きなまとまり → 画面 [パス, 名前, 鍵] */
+    /** メニュー：大カテゴリー → 小カテゴリー [パス, 名前, 鍵]。上の帯は大カテゴリーだけ（押すと入口の画面）、小カテゴリーは画面の上のタブ。管理は名前のメニューから */
     public const MENU = [
-        ['お金', [['/', '今日やること', 'home'], ['/expenses', '経費', 'expenses'], ['/prep', '提出管理', 'prep', ['imports', 'files']]]],
-        ['人の手配', [['/shift', 'シフト', 'shift'], ['/dayoff', '希望休', 'dayoff'], ['/people', '人財台帳', 'people'], ['/names', '結べない名前', 'names']]],
-        ['その他', [['/users', '利用者', 'users'], ['/settings', '設定', 'settings']]],
+        ['今日やること', '/', [['/', '今日やること', 'home']]],
+        ['経費', '/prep', [['/imports', 'データ取り込み', 'imports'], ['/prep', '提出前整理', 'prep'], ['/files', '提出ファイル', 'files']]],
+        ['人の手配', '/shift', [['/shift', 'シフト', 'shift'], ['/dayoff', '希望休', 'dayoff'], ['/people', '人財台帳', 'people'], ['/names', '結べない名前', 'names']]],
+        ['管理', '/users', [['/users', '利用者', 'users'], ['/settings', '設定', 'settings']]],
     ];
+
+    /** 月と地域を持ち回る小カテゴリー（経費の3つ） */
+    public const FLOW = ['imports', 'prep', 'files'];
+
+    /** @return array{0:string,1:string,2:list<array>}|null 今の画面が入る大カテゴリー */
+    public static function category(string $tab): ?array
+    {
+        foreach (self::MENU as $c) {
+            if (in_array($tab, array_column($c[2], 2), true)) {
+                return $c;
+            }
+        }
+        return null;
+    }
+
+    /** 小カテゴリーのリンク。経費の中で動くときは、見ている月と地域を持ち回る */
+    public static function subHref(array $item, string $tab): string
+    {
+        if (in_array($item[2], self::FLOW, true) && in_array($tab, self::FLOW, true) && (string) Http::query('m') !== '') {
+            $area = in_array(Http::query('area'), \App\Web\Controllers\Flow::AREAS, true) ? (string) Http::query('area') : '';
+            return \App\Web\Controllers\Flow::url($item[0], (string) Http::query('m'), $area);
+        }
+        return $item[0];
+    }
 
     /** 札（色だけでなく文字でも分かるように） */
     public const TAGS = [

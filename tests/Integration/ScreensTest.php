@@ -134,7 +134,7 @@ final class ScreensTest extends DbTestCase
         $todo = Home::receipts('2026-12-08');
         $this->assertCount(1, $todo);
         $this->assertStringStartsWith('領収書の写真がまだ 1件', $todo[0][1]);
-        $this->assertSame('/expenses?p=2026-12-1', $todo[0][2]);
+        $this->assertSame('/prep?m=2026-12', $todo[0][2]);
         $this->assertSame('warn', $todo[0][4]);
         $this->assertSame('bad', Home::receipts('2026-12-28')[0][4], '月末が近いと赤');
 

@@ -48,7 +48,8 @@
 
   const prep = $('#prep');
   if (prep) {
-    const F = { q: '', week: 'all', st: 'open', by: '', file: '', view: prep.dataset.view, area: prep.dataset.area || '' };
+    const st0 = new URLSearchParams(location.search).get('st');
+    const F = { q: '', week: 'all', st: ['open', 'unsub', 'ok', 'all'].includes(st0) ? st0 : 'open', by: '', file: '', view: prep.dataset.view, area: prep.dataset.area || '' };
     const OPEN = ['ng', 'chk', 'unsub'];
     const list = () => $(F.view === 'hotel' ? '#lHotel' : '#lTravel');
     const rows = () => $$('.row', list());

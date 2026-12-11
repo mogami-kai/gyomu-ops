@@ -25,61 +25,13 @@ final class Expenses
         return $parts[count($parts) - 1];
     }
 
-    /** @return list<string> 選べる期間（新しい順・12週） */
-    public static function periods(?string $today = null, int $weeks = 12): array
-    {
-        $today ??= date('Y-m-d');
-        $out = [];
-        for ($i = -1; $i <= $weeks; $i++) {
-            $k = Week::key(date('Y-m-d', strtotime($today . ' -' . (7 * $i) . ' days')));
-            $c = Week::carry($k);
-            if ($c !== null && Claims::week($c)['lines'] !== []) {
-                $out[$c] = true;
-            }
-            foreach (array_reverse(Week::parts($k)) as $p) {
-                $out[$p] = true;
-            }
-        }
-        return array_keys($out);
-    }
-
+    /** 経費の一覧は提出前整理にまとめた。前の画面のリンク（週・地域・未提出）は、同じ月の提出前整理へ送る */
     public static function index(): void
     {
-        $periods = self::periods();
         $p = Http::query('p') ?: self::defaultPeriod();
-        if (!preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $p)) {
-            throw new UserError('週の指定が読めません');
-        }
-        $area = in_array(Http::query('area'), ['関信越', '首都圏'], true) ? Http::query('area') : '';
-        $tab = Http::query('area') === 'unsub' ? 'unsub' : (in_array(Http::query('t'), ['unsub', 'todo', 'done', 'returned'], true) ? Http::query('t') : 'todo');
-        $c = Claims::week($p);
-        $inArea = array_values(array_filter($c['lines'], fn($l) => $area === '' || $l['area'] === $area));
-        $state = static fn(array $l): string => $l['mark']['state'] ?? 'todo';
-        $lines = array_values(array_filter($inArea, fn($l) => $state($l) === $tab));
-        $withCap = array_filter($inArea, fn($l) => $l['expect'] !== null);
-        $count = static fn(string $t): int => count(array_filter($inArea, fn($l) => in_array($t, $l['tags'], true)));
-        View::page('経費', 'expenses', [
-            'p' => $p, 'periods' => $periods, 'area' => $area, 'view' => $tab, 'c' => $c, 'lines' => $lines,
-            'n' => [
-                'lines' => count($inArea),
-                'unsub' => count($c['unsubmitted']),
-                'defect' => $count('defect'),
-                'over' => $count('over'),
-                'short' => $count('short'),
-                'filled' => $count('filled'),
-                'cap' => array_sum(array_column($withCap, 'expect')),
-                'claim' => array_sum(array_column($withCap, 'claim')),
-                'nocap' => count($inArea) - count($withCap),
-            ],
-            'remind' => Reminder::make($p),
-            'files' => self::files($c['lines']),
-        ], 'expenses');
-    }
-
-    /** 行に出す領収書の写真（本人の領収書のフォームと、パートナー会社の領収書：同じ人・店・期間の物） */
-    private static function files(array $lines): array
-    {
-        return \App\Expense\Receipts::forLines($lines);
+        $m = preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $p) ? Week::part($p)[1] : date('Y-m');
+        $area = in_array(Http::query('area'), ['関信越', '首都圏'], true) ? '&area=' . rawurlencode(Http::query('area')) : '';
+        Http::redirect('/prep?m=' . $m . $area . (Http::query('t') === 'unsub' ? '&st=unsub' : ''));
     }
 
     public static function mark(): void

@@ -55,15 +55,15 @@ final class Home
             }
         }
         if ($c['unsubmitted'] !== []) {
-            $todo[] = ['催促', Week::partLabel($p) . '：未提出 ' . count($c['unsubmitted']) . '人', '/expenses?p=' . rawurlencode($p) . '&t=unsub', '催促文', 'warn'];
+            $todo[] = ['催促', Week::partLabel($p) . '：未提出 ' . count($c['unsubmitted']) . '人', '/prep?m=' . Week::part($p)[1] . '&st=unsub', '催促文', 'warn'];
         }
         $hard = array_filter($c['lines'], fn($l) => $l['hard'] !== []);
         $soft = array_filter($c['lines'], fn($l) => $l['hard'] === [] && $l['soft'] !== []);
         if ($hard !== []) {
-            $todo[] = ['経費', Week::partLabel($p) . '：直すまで出せない行 ' . count($hard) . '件', '/expenses?p=' . rawurlencode($p), '見る', 'bad'];
+            $todo[] = ['経費', Week::partLabel($p) . '：直すまで出せない行 ' . count($hard) . '件', '/prep?m=' . Week::part($p)[1], '見る', 'bad'];
         }
         if ($soft !== []) {
-            $todo[] = ['経費', Week::partLabel($p) . '：確かめること ' . count($soft) . '件', '/expenses?p=' . rawurlencode($p), '見る', 'info'];
+            $todo[] = ['経費', Week::partLabel($p) . '：確かめること ' . count($soft) . '件', '/prep?m=' . Week::part($p)[1], '見る', 'info'];
         }
 
         $todo = array_merge($todo, self::receipts($today), self::files($today));
@@ -165,7 +165,7 @@ final class Home
             return [];
         }
         $nearEnd = (strtotime(date('Y-m-t', strtotime($today))) - strtotime($today)) / 86400 <= 4;
-        return [['経費', "領収書の写真がまだ {$n}件（領収書のフォームで出してもらう。LINE の写真は期限が切れる。月末に要る）", '/expenses?p=' . rawurlencode((string) $first),
+        return [['経費', "領収書の写真がまだ {$n}件（領収書のフォームで出してもらう。LINE の写真は期限が切れる。月末に要る）", '/prep?m=' . Week::part((string) $first)[1],
             '見る', $nearEnd || count($months) > 1 ? 'bad' : 'warn']];
     }
 

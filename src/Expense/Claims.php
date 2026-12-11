@@ -17,6 +17,7 @@ final class Claims
 {
     /** フォームの答え：会社（自社・協力会社）が取って払った宿。本人には払わず、先方へは事務が入れた額で出す */
     public const CO_HOTEL = '泊まった（会社が取った宿）';
+    public const CO_HOTEL_NEW = '泊まった（会社・パートナーが取った）';
     /** 会社の「交通費集計」（旧フォーム）から取り込んだ申請の印（答えの「取得元」）。12月の2回目の提出まで（本人 12/11） */
     public const OLD = '旧様式';
 
@@ -121,6 +122,7 @@ final class Claims
             $hotels[$h['person_id'] . '|' . Store::key($h['store'])][] = $h;
         }
         $shiftDays = self::shiftDays($period);
+        $named = self::named($wf, $wt, $wk, $ym);
         foreach ($lines as $k => &$l) {
             $l['old'] ??= false;
             $l['key'] = $k;
@@ -131,8 +133,11 @@ final class Claims
             // 払った人：person＝本人の立替（本人に払う）、company＝会社、partner＝パートナー会社（どちらも本人には払わない。先方へは出す）
             $l['hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] === 'person'));
             $l['co_hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] !== 'person'));
-            if ($l['old']) {
-                $l = self::fillOld($l, $l['person_id'] !== null ? ($fills[$l['person_id'] . '|' . Store::key($l['store'])] ?? []) : [], $shiftDays[$l['who']]['dates'] ?? []);
+            if ($l['old'] || !empty($l['lean'])) {
+                $l = self::fillOld($l, $l['person_id'] !== null ? ($fills[$l['person_id'] . '|' . Store::key($l['store'])] ?? []) : [], $shiftDays[$l['who']]['dates'] ?? [], $named[$l['who']]['role'] ?? '');
+            }
+            if (!empty($l['lean'])) {
+                $l = self::leanFare($l);
             }
             if (($l['source'] === 'shiftalk' || $l['old']) && $l['hotels'] !== []) {
                 // 関信越はシフトークだけで宿が分からない：事務が領収書から入れた宿をこの行の宿にする（週の表にも 宿.csv で入る）。旧フォームも宿泊費の欄が無い
@@ -203,7 +208,7 @@ final class Claims
         foreach ($unsub as $i => $u) {
             $at[$u['who']] = $i;
         }
-        foreach (self::named($wf, $wt, $wk, $ym) as $who => $n) {
+        foreach ($named as $who => $n) {
             if (isset($have[$who])) {
                 continue;
             }
@@ -255,8 +260,9 @@ final class Claims
             }
             $pid = $r['person_id'] ?? Ledger::byName($r['raw_name']);
             $who = self::who($pid, $r['raw_name']);
-            $out[$who] ??= ['name' => $r['raw_name'], 'person_id' => $pid, 'dates' => [], 'store' => $r['store']];
+            $out[$who] ??= ['name' => $r['raw_name'], 'person_id' => $pid, 'dates' => [], 'store' => $r['store'], 'role' => ''];
             $out[$who]['dates'][] = $d;
+            $out[$who]['role'] = ['DL' => 'ディレクター', 'CL' => 'クローザー'][$r['role']] ?? $out[$who]['role'];
         }
         foreach ($out as &$o) {
             $o['dates'] = array_values(array_unique($o['dates']));
@@ -307,14 +313,23 @@ final class Claims
     {
         $a = $f['a'];
         $choice = F::text($a['ホテルに泊まりましたか'] ?? '');
-        $co = $choice === self::CO_HOTEL;
-        $hotel = $choice === '泊まった' || $co;
+        $co = $choice === self::CO_HOTEL || $choice === self::CO_HOTEL_NEW;
+        $hotel = str_starts_with($choice, '泊まった');
+        // 新しいフォーム（1月分から）：電車とバスの片道を聞き、合計・日数・役割は聞かない（アプリが埋める）
+        $lean = array_key_exists('電車の片道', $a) || array_key_exists('バスの片道', $a);
+        $r1 = F::int($a['電車の片道'] ?? '');
+        $b1 = F::int($a['バスの片道'] ?? '');
+        $toll = F::int($a['有料道路・駐車場の合計'] ?? '') ?? 0;
         return [
             'who' => $f['who'], 'person_id' => $f['person_id'], 'name' => $f['name'], 'store' => $f['store'], 'source' => 'form', 'form' => $f, 'st' => null,
-            'start' => $f['start'], 'end' => $f['end'], 'days' => F::int($a['出勤した日数'] ?? '') ?? 0,
+            'start' => $f['start'], 'end' => $f['end'], 'days' => $lean ? 0 : (F::int($a['出勤した日数'] ?? '') ?? 0),
             'origin' => F::text($a['起点（自宅の最寄り駅）'] ?? ''), 'dest' => F::text($a['終点（店の最寄り駅）'] ?? ''),
-            'oneway' => F::int($a['片道の運賃（電車＋バス）'] ?? ''), 'rail' => F::int($a['電車の合計'] ?? '') ?? 0, 'bus' => F::int($a['バスの合計'] ?? '') ?? 0,
-            'taxi' => F::int($a['タクシーの合計'] ?? '') ?? 0, 'express' => F::int($a['新幹線・特急・有料道路などの合計'] ?? '') ?? 0,
+            'oneway' => $lean ? ($r1 === null && $b1 === null ? null : ($r1 ?? 0) + ($b1 ?? 0)) : F::int($a['片道の運賃（電車＋バス）'] ?? ''),
+            'rail' => $lean ? 0 : (F::int($a['電車の合計'] ?? '') ?? 0), 'bus' => $lean ? 0 : (F::int($a['バスの合計'] ?? '') ?? 0),
+            'taxi' => F::int($a['タクシーの合計'] ?? '') ?? 0,
+            'express' => $lean ? (F::int($a['特急・新幹線の合計'] ?? '') ?? 0) + $toll : (F::int($a['新幹線・特急・有料道路などの合計'] ?? '') ?? 0),
+            'lean' => $lean, 'oneway_rail' => $r1 ?? 0, 'oneway_bus' => $b1 ?? 0, 'hotel_fare' => F::int($a['ホテルと店の間の片道運賃'] ?? '') ?? 0,
+            'toll' => $lean ? $toll : null, 'km' => $lean ? (F::int($a['車で走った距離（km）'] ?? '') ?? 0) : 0,
             'hotel' => $hotel, 'nights' => $hotel ? (F::int($a['泊数'] ?? '') ?? 0) : 0, 'hotel_amt' => $hotel && !$co ? (F::int($a['宿泊費の合計'] ?? '') ?? 0) : 0,
             'co_hotel' => $co, 'hotel_station' => F::text($a['ホテルの最寄り駅'] ?? ''), 'note' => F::text($a['備考'] ?? ''),
             'role' => F::text($a['役割'] ?? ''), 'move' => $hotel ? self::hours(F::text($a['自宅から店までの移動時間（片道）'] ?? '')) : '',
@@ -324,11 +339,12 @@ final class Claims
     }
 
     /**
-     * 旧フォーム（会社の「交通費集計」）に欄が無い項目を補う。
-     *  出勤日数：事務入力 → シフト表（申請の期間に入っている日）→ シフトーク → 運賃から逆算（片道×往復で割り切れるとき）
-     *  役割・移動時間：事務入力（シフトークがあれば役割はそこから）。宿：事務が領収書から入れた物（ほとんどは会社が払った宿）
+     * 旧フォーム（会社の「交通費集計」）と新しいフォーム（1月分から）で聞いていない項目を補う。
+     *  出勤日数：事務入力 → シフト表（LINE の実施報告で休み・交代を直した日。申請の期間に入っている日）→ シフトーク → 運賃から逆算（旧フォームで、片道×往復で割り切れるとき）
+     *  役割：シフトーク → LINE のネーム（DL/CL）→ 事務入力。新しいフォームは事務入力を一番に
+     *  移動時間：事務入力。宿：事務が領収書から入れた物（ほとんどは会社が払った宿）
      */
-    private static function fillOld(array $l, array $fill, array $shiftDates): array
+    private static function fillOld(array $l, array $fill, array $shiftDates, string $namedRole = ''): array
     {
         $in = array_values(array_filter($shiftDates, fn($d) => $d >= $l['start'] && $d <= $l['end']));
         $fare = $l['rail'] + $l['bus'];
@@ -341,11 +357,36 @@ final class Claims
         } elseif (!$l['hotel'] && $l['oneway'] > 0 && $fare > 0 && $fare % ($l['oneway'] * 2) === 0) {
             [$l['days'], $l['days_from']] = [intdiv($fare, $l['oneway'] * 2), '運賃から逆算'];
         }
-        if ($l['role'] === '' && ($fill['role'] ?? '') !== '') {
+        if ($l['role'] !== '' && $l['source'] === 'both') {
+            $l['role_from'] = 'シフトーク';
+        }
+        if (($fill['role'] ?? '') !== '' && ($l['role'] === '' || !empty($l['lean']))) {
             [$l['role'], $l['role_from']] = [$fill['role'], '事務入力'];
+        } elseif ($l['role'] === '' && $namedRole !== '') {
+            [$l['role'], $l['role_from']] = [$namedRole, 'ネーム'];
         }
         if (($fill['move'] ?? '') !== '') {
             [$l['move'], $l['move_raw'], $l['move_from']] = [self::hours($fill['move']), $fill['move'], '事務入力'];
+        }
+        return $l;
+    }
+
+    /**
+     * 新しいフォームの電車・バス：片道から出す。日帰りは片道×往復×日数。
+     * 宿泊有りは1往復（首都圏の決まり。関信越はホテル⇄店の往復を泊数ぶん足す。首都圏は内訳書の別の欄）
+     */
+    private static function leanFare(array $l): array
+    {
+        $trips = $l['hotel'] ? 1 : $l['days'];
+        $l['rail'] = $l['oneway_rail'] * 2 * $trips;
+        $l['bus'] = $l['oneway_bus'] * 2 * $trips;
+        if ($l['hotel'] && Store::area($l['store']) !== '首都圏') {
+            $l['rail'] += $l['hotel_fare'] * 2 * ($l['nights'] > 0 ? $l['nights'] : max(0, $l['days'] - 1));
+        }
+        $l['fare_from'] = '片道から計算';
+        if ($l['source'] === 'both') {
+            $l['form_fare'] = $l['rail'] + $l['bus'];
+            $l['form_days'] = $l['days'];
         }
         return $l;
     }
@@ -444,7 +485,7 @@ final class Claims
         $l['form_days'] = $l['days'];
         $l['st_in'] = $part['in'];
         $l['st_in_days'] = count(array_filter($dates, $in));
-        if ($l['rail'] + $l['bus'] + $l['taxi'] + $l['express'] === 0 && $s['rail'] + $s['bus'] + $s['taxi'] > 0) {
+        if (empty($l['lean']) && $l['rail'] + $l['bus'] + $l['taxi'] + $l['express'] === 0 && $s['rail'] + $s['bus'] + $s['taxi'] > 0) {
             [$l['rail'], $l['bus'], $l['taxi']] = [$s['rail'], $s['bus'], $s['taxi']];
             $l['days'] = max($l['days'], count($dates));
             [$l['start'], $l['end']] = [min($from, min($dates)), max($to, max($dates))];
@@ -536,7 +577,7 @@ final class Claims
     {
         $l['area'] = Store::area($l['store']);
         $l['cap_day'] = Store::cap($l['store']);
-        $l['claim'] = $l['rail'] + $l['bus'] + $l['taxi'] + $l['express'] + $l['hotel_amt'] + ($l['source'] === 'shiftalk' ? (int) ($l['st']['other'] ?? 0) : 0);
+        $l['claim'] = $l['rail'] + $l['bus'] + $l['taxi'] + $l['express'] + (int) ($l['km'] ?? 0) * 18 + $l['hotel_amt'] + ($l['source'] === 'shiftalk' ? (int) ($l['st']['other'] ?? 0) : 0);
         $l['limit'] = $l['cap_day'] !== null ? $l['cap_day'] * max(1, $l['days']) : null;
         $tags = [];
         $why = [];
@@ -600,10 +641,11 @@ final class Claims
                 $soft[] = sprintf('会社が取った宿の額がまだ（%d泊。領収書を見て、行を開いて入れる。ほかの人の行にまとめたなら確認済みにする）', $l['nights']);
             }
             if ($l['days'] < 1) {
-                $hard[] = $l['old'] ? '出勤した日数が分からない（旧フォームに欄が無く、シフト表にも無い。行を開いて入れる）' : '出勤した日数が 0';
+                $hard[] = $l['old'] ? '出勤した日数が分からない（旧フォームに欄が無く、シフト表にも無い。行を開いて入れる）'
+                    : (!empty($l['lean']) ? '出勤した日数が分からない（シフト表・実施報告・シフトークに無い。行を開いて入れる）' : '出勤した日数が 0');
             }
             $fare = $l['rail'] + $l['bus'];
-            if ($l['oneway'] !== null && $l['days'] > 0) {
+            if ($l['oneway'] !== null && $l['days'] > 0 && empty($l['lean'])) {
                 if (!$l['hotel'] && $fare !== $l['oneway'] * 2 * $l['days']) {
                     $soft[] = sprintf('金額相違：片道 %s×往復×%d日＝%s と、電車＋バスの合計 %s が違う', number_format($l['oneway']), $l['days'], number_format($l['oneway'] * 2 * $l['days']), number_format($fare));
                 }
@@ -612,7 +654,8 @@ final class Claims
                 }
             }
             if ($l['role'] === '' && $l['area'] === '関信越') {
-                $soft[] = $l['old'] ? '役割が空（旧フォームに欄が無い。週の表の人数に要る。行を開いて入れる）' : '役割が空（週の表の人数に要る）';
+                $soft[] = $l['old'] ? '役割が空（旧フォームに欄が無い。週の表の人数に要る。行を開いて入れる）'
+                    : (!empty($l['lean']) ? '役割が分からない（ネーム・シフトークに無い。週の表の人数に要る。行を開いて入れる）' : '役割が空（週の表の人数に要る）');
             }
             if ($l['hotel'] && $l['area'] === '首都圏' && $l['move'] === '') {
                 $soft[] = $l['old'] ? '移動時間がまだ（旧フォームに欄が無い。内訳書の Q 列に要る。行を開いて入れる）' : '移動時間が読めない（「' . $l['move_raw'] . '」。内訳書の Q 列に要る）';

@@ -201,8 +201,11 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
         ['バス', number_format($l['bus']) . '円', '', $l['fare_from'] ?? $src],
       ];
       if ($l['taxi'] || $l['express']) {
-          $items[] = ['タクシー', number_format($l['taxi']) . '円', '', $l['taxi_from'] ?? ($l['fare_from'] ?? $src)];
-          $items[] = ['特急・有料道路', number_format($l['express']) . '円', '', $l['express_from'] ?? $src];
+          $items[] = ['タクシー', number_format($l['taxi']) . '円', '', $l['taxi_from'] ?? $src];
+          $items[] = ['特急・有料道路', number_format($l['express']) . '円', !empty($l['toll']) ? 'うち有料道路・駐車場 ' . number_format($l['toll']) . '円' : '', $l['express_from'] ?? $src];
+      }
+      if (!empty($l['km'])) {
+          $items[] = ['車', number_format($l['km'] * 18) . '円', $l['km'] . 'km × 18円', $src];
       }
       $items[] = ['役割', $l['role'] !== '' ? $l['role'] : ($l['area'] === '関信越' ? null : '—'), '', $l['role_from'] ?? ($l['source'] === 'both' && !empty($l['old']) ? 'シフトーク' : $src)];
       if ($l['note'] !== '') {
@@ -316,18 +319,19 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
         . '</div><div class="btns">%s</div></form>';
     ?>
       <?php if ($needHotel): ?><?= sprintf($hotelForm, $btn('宿を入れる')) ?><?php endif; ?>
-      <?php if (!empty($l['old'])):
-        $needFill = (bool) preg_grep('/^(出勤した日数が分からない|役割が空|移動時間がまだ)/u', $l['stop']);
+      <?php if (!empty($l['old']) || !empty($l['lean'])):
+        $needFill = (bool) preg_grep('/^(出勤した日数が分からない|役割が空|役割が分からない|移動時間がまだ)/u', $l['stop']);
+        $gap = !empty($l['old']) ? '旧フォームに無い項目' : 'フォームで聞いていない項目';
         $askRole = $kan && ($l['role'] === '' || ($l['role_from'] ?? '') === '事務入力');
         $askMove = $l['hotel'] && !$kan;
         $fillForm = '<form method="post" action="/expenses/fill" class="blk">' . csrf_field() . $hidden($e)
-          . ($needFill ? '<span class="lbl">旧フォームに無い項目</span>' : '') . '<div class="frm">'
+          . ($needFill ? '<span class="lbl">' . $gap . '</span>' : '') . '<div class="frm">'
           . '<label>出勤日数<input name="days" inputmode="numeric" value="' . (($l['days_from'] ?? '') === '事務入力' ? (int) $l['days'] : '') . '" placeholder="' . ($l['days'] > 0 ? (int) $l['days'] : '') . '">日</label>'
           . ($askRole ? '<label>役割<input name="role" list="roles-' . h($id) . '" maxlength="100" value="' . h($l['role'] !== '' ? $l['role'] : Claims::lastFill((int) $e['pid'], 'role')) . '"></label><datalist id="roles-' . h($id) . '"><option value="ディレクター"><option value="クローザー"><option value="キャッチ"></datalist>' : '')
           . ($askMove ? '<label>移動時間（片道）<input name="move" maxlength="20" placeholder="例：2.5h" value="' . h(($l['move_from'] ?? '') === '事務入力' ? $l['move_raw'] : '') . '"></label>' : '')
           . '</div><div class="btns">' . ($needFill ? $btn('入れる') : '<button class="sbtn sm">入れる</button>') . '</div></form>';
       ?>
-        <?php if ($needFill): ?><?= $fillForm ?><?php else: ?><details class="memo"><summary>旧フォームに無い項目を直す（出勤日数<?= $askRole ? '・役割' : '' ?><?= $askMove ? '・移動時間' : '' ?>）</summary><?= $fillForm ?></details><?php endif; ?>
+        <?php if ($needFill): ?><?= $fillForm ?><?php else: ?><details class="memo"><summary><?= h($gap) ?>を直す（出勤日数<?= $askRole ? '・役割' : '' ?><?= $askMove ? '・移動時間' : '' ?>）</summary><?= $fillForm ?></details><?php endif; ?>
       <?php endif; ?>
       <?php foreach (array_merge($l['hotels'], $l['co_hotels']) as $hh): ?>
       <form method="post" action="/expenses/hotel" class="blk inl" data-confirm="この宿の入力を消しますか">

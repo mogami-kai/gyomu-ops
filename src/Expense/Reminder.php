@@ -144,8 +144,8 @@ final class Reminder
     {
         $items = [];
         foreach ($l['stop'] as $s) {
-            // 事務の側でやること（台帳で結ぶ・領収書を見て宿を入れる・店の地域を選ぶ）は本人に送らない
-            if (str_starts_with($s, '名前「') || str_starts_with($s, 'ホテルの名前と料金がまだ') || str_starts_with($s, '会社が') || str_starts_with($s, '店舗「') || str_contains($s, '旧フォームに欄が無')) {
+            // 事務の側でやること（台帳で結ぶ・領収書を見て宿を入れる・店の地域を選ぶ・日数や役割を入れる など）は本人に送らない
+            if (Prep::office($s)) {
                 continue;
             }
             $s = (string) preg_replace(

@@ -36,6 +36,7 @@ final class View
         $data['tab'] = $tab;
         $data['flash'] = Http::takeFlash();
         $data['freshness'] = self::freshness();
+        $data['lineStale'] = self::lineStale();
         $content = self::render($template, $data);
         echo self::render('layout', $data + ['content' => $content]);
     }
@@ -61,6 +62,23 @@ final class View
 
     /** 管理者だけの画面 */
     public const ADMIN = ['users', 'settings'];
+
+    /** LINE は Mac から30分おきに届く。2時間届かなければ止まっている。返すのは最後に届いた時（止まっていなければ null） */
+    public static function lineStale(): ?string
+    {
+        if (Auth::user() === null) {
+            return null;
+        }
+        try {
+            $l = Db::value("SELECT MAX(created_at) FROM imports WHERE kind = 'line'");
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($l !== null && strtotime((string) $l) >= strtotime('-2 hours')) {
+            return null;
+        }
+        return $l === null ? 'まだ一度も' : date('n/j G:i', strtotime((string) $l));
+    }
 
     /** 上の帯の右：いつの分のデータか（フォーム・シフト・シフトーク） */
     public static function freshness(): string

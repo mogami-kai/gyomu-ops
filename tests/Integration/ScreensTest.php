@@ -85,6 +85,44 @@ final class ScreensTest extends DbTestCase
         $this->assertSame([], $text('2026-12-14'), '出した印で消える');
     }
 
+    public function testLineStopIsShownAfterTwoHours(): void
+    {
+        $u = new \ReflectionProperty(\App\Web\Auth::class, 'user');
+        $u->setValue(null, ['id' => 1, 'name' => '見本', 'role' => 'office']);
+        try {
+            $this->assertSame('まだ一度も', \App\Web\View::lineStale());
+            Db::exec("INSERT INTO imports (kind, file_name, sha256, created_at) VALUES ('line', 'a', REPEAT('0', 64), ?)", [date('Y-m-d H:i:s', strtotime('-3 hours'))]);
+            $this->assertSame(date('n/j G:i', strtotime('-3 hours')), \App\Web\View::lineStale(), '30分おきに届くので、2時間届かなければ止まっている');
+            Db::exec("INSERT INTO imports (kind, file_name, sha256, created_at) VALUES ('line', 'b', REPEAT('1', 64), ?)", [date('Y-m-d H:i:s', strtotime('-20 minutes'))]);
+            $this->assertNull(\App\Web\View::lineStale());
+        } finally {
+            $u->setValue(null, null);
+        }
+        $this->assertNull(\App\Web\View::lineStale(), 'ログイン前の画面には出さない');
+    }
+
+    public function testTollAndDistanceChangeTheFileSignature(): void
+    {
+        $l = ['_period' => '2026-12-1', 'key' => 'a', 'who' => 'a', 'start' => '12/3', 'end' => '12/4', 'claim' => 5000, 'rail' => 0, 'bus' => 0, 'taxi' => 0, 'express' => 3000,
+            'hotel_amt' => 0, 'own_hotel' => 0, 'days' => 2, 'nights' => 0, 'role' => '', 'move' => '', 'receipts' => []];
+        $plain = \App\Output\Due::sig([$l]);
+        $this->assertSame($plain, \App\Output\Due::sig([$l + ['toll' => 0, 'km' => 0]]), '有料道路も距離も無い行は前と同じ印（作ったファイルを作り直し扱いにしない）');
+        $this->assertNotSame($plain, \App\Output\Due::sig([$l + ['toll' => 2000, 'km' => 0]]), '有料道路を入れたら r6 の列が変わるので作り直す');
+        $this->assertNotSame(\App\Output\Due::sig([$l + ['toll' => 2000, 'km' => 0]]), \App\Output\Due::sig([$l + ['toll' => 2000, 'km' => 40]]));
+    }
+
+    public function testChangesAfterAFileWasMadeAreListedByRow(): void
+    {
+        $was = ['2026-12-1|a' => ['青木 健', 'A店', 9200, 'x'], '2026-12-1|b' => ['岡 陸', 'B店', 3000, 'y'], '2026-12-1|c' => ['森 奏', 'C店', 1000, 'z']];
+        $now = ['2026-12-1|a' => ['青木 健', 'A店', 9900, 'x2'], '2026-12-1|b' => ['岡 陸', 'B店', 3000, 'y2'], '2026-12-1|d' => ['西田 翔', 'D店', 2000, 'w']];
+        $this->assertSame([
+            '青木 健（A店）：9,200円 → 9,900円',
+            '岡 陸（B店）：額は同じ。内訳・日数・領収書などが変わった',
+            '増えた：西田 翔（D店）2,000円',
+            '抜けた：森 奏（C店）1,000円',
+        ], \App\Output\Due::changes($was, $now));
+    }
+
     public function testHomeAsksForReceiptPhotosBeforeLineLosesThem(): void
     {
         Ledger::add('岡 陸');

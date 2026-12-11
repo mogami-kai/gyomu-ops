@@ -50,13 +50,52 @@ final class Due
     /** 中身の印：人・店・期間・額・宿・領収書。確認の印は入れない（ファイルの中身は変わらないので） */
     public static function sig(array $lines): string
     {
-        $rows = array_map(fn($l) => [
-            $l['_period'] ?? '', $l['key'] ?? $l['who'], $l['start'], $l['end'], (int) $l['claim'], $l['rail'], $l['bus'], $l['taxi'], $l['express'],
-            (int) $l['hotel_amt'], (int) ($l['own_hotel'] ?? 0), (int) $l['days'], (int) $l['nights'], (string) $l['role'], (string) ($l['move'] ?? ''),
-            array_column($l['receipts'], 'id'),
-        ], $lines);
+        $rows = array_map(function (array $l): array {
+            $row = [
+                $l['_period'] ?? '', $l['key'] ?? $l['who'], $l['start'], $l['end'], (int) $l['claim'], $l['rail'], $l['bus'], $l['taxi'], $l['express'],
+                (int) $l['hotel_amt'], (int) ($l['own_hotel'] ?? 0), (int) $l['days'], (int) $l['nights'], (string) $l['role'], (string) ($l['move'] ?? ''),
+                array_column($l['receipts'], 'id'),
+            ];
+            // 有料道路・車の距離は r6 で列が分かれる。どちらも無い行は前と同じ印のまま（作ったファイルを作り直し扱いにしない）
+            if ((int) ($l['toll'] ?? 0) + (int) ($l['km'] ?? 0) > 0) {
+                $row[] = [(int) ($l['toll'] ?? 0), (int) ($l['km'] ?? 0)];
+            }
+            return $row;
+        }, $lines);
         sort($rows);
         return substr(sha1(json_encode($rows, JSON_UNESCAPED_UNICODE)), 0, 16);
+    }
+
+    /** 作った時の行（人・店・額・中身の印）。作った後に何が変わったかを見せる元 @return array<string,array{0:string,1:string,2:int,3:string}> */
+    public static function snap(array $lines): array
+    {
+        $out = [];
+        foreach ($lines as $l) {
+            $out[($l['_period'] ?? '') . '|' . ($l['key'] ?? $l['who'])] = [(string) $l['name'], (string) $l['store'], (int) $l['claim'], self::sig([$l])];
+        }
+        return $out;
+    }
+
+    /** 作った時と今の違い（行ごと） @return list<string> */
+    public static function changes(array $was, array $now): array
+    {
+        $yen = fn(int $v): string => number_format($v) . '円';
+        $out = [];
+        foreach ($now as $k => [$n, $s, $c, $h]) {
+            if (!isset($was[$k])) {
+                $out[] = "増えた：{$n}（{$s}）{$yen($c)}";
+            } elseif ((int) $was[$k][2] !== $c) {
+                $out[] = "{$n}（{$s}）：{$yen((int) $was[$k][2])} → {$yen($c)}";
+            } elseif ($was[$k][3] !== $h) {
+                $out[] = "{$n}（{$s}）：額は同じ。内訳・日数・領収書などが変わった";
+            }
+        }
+        foreach ($was as $k => [$n, $s, $c]) {
+            if (!isset($now[$k])) {
+                $out[] = "抜けた：{$n}（{$s}）{$yen((int) $c)}";
+            }
+        }
+        return $out;
     }
 
     /** 1行ずつ税抜（四捨五入）にして足す。返すのは対象スタッフ・店・交通費・宿泊費・税込・税抜 */
@@ -167,6 +206,8 @@ final class Due
                     ['未提出', $unsub === [] ? 'ok' : 'chk', $unsub === [] ? 'なし' : count(array_unique(array_column($unsub, 'who'))) . '名（入れずに作る。出たら作り直す）'],
                 ],
                 'v' => $v === null ? null : $v + ['r' => $vr], 'sent' => $sent, 'versions' => count($vs),
+                'changes' => $changed && isset($vr['rows']) ? self::changes($vr['rows'], self::snap($lines)) : [],
+                'open' => array_values(array_unique(array_column($chk, 'name'))),
             ];
         }
         return $out;

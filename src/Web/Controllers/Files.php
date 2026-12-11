@@ -53,7 +53,7 @@ final class Files
         foreach ($out as &$d) {
             $vs = Builder::versions($d[0], $d[1], $d[3] ?? null);
             $o = array_values(array_filter($vs, fn($v) => $v['submitted_at'] !== null))[0] ?? ($vs[0] ?? null);
-            $d = ['kind' => $d[0], 'period' => $d[1], 'label' => $d[2], 'id' => $o['id'] ?? null,
+            $d = ['kind' => $d[0], 'period' => $d[1], 'label' => $d[2], 'sep' => $d[3] ?? null, 'id' => $o['id'] ?? null,
                 'state' => $o === null ? 'none' : ($o['submitted_at'] !== null ? 'submitted' : ((int) $o['blocked'] ? 'draft' : 'made'))];
         }
         return $out;
@@ -93,16 +93,18 @@ final class Files
         // 直していない不備・地域の分からない店があるうちは作らない（下書きも作らない）
         $ym = $kind === 'kr' ? Week::part($period)[1] : $period;
         $d = \App\Expense\Prep::month($ym, date('Y-m-d'));
+        $open = [];
         foreach (\App\Output\Due::month($ym, $d['entries'], $d['weeks'], date('Y-m-d'), (bool) \App\Output\Templates::state('kanshinetsu_report')['ok']) as $x) {
             if ($x['kind'] === $kind && $x['period'] === $period) {
                 $fix = array_filter($x['why'], fn($w) => in_array($w[1], ['ng', 'area', 'book'], true));
                 if ($fix !== []) {
                     throw new UserError('まだ作れません：' . implode('・', array_column($fix, 0)) . '。提出前整理で直してから作ってください');
                 }
+                $open = $x['open'];
             }
         }
         $before = (int) Db::value('SELECT COALESCE(MAX(id), 0) FROM outputs');
-        $id = Builder::build($kind, $period, (string) (\App\Web\Auth::user()['name'] ?? ''));
+        $id = Builder::build($kind, $period, (string) (\App\Web\Auth::user()['name'] ?? ''), $open);
         $o = Db::one('SELECT * FROM outputs WHERE id = ?', [$id]);
         $also = array_column(Db::all("SELECT file_name FROM outputs WHERE id > ? AND id <> ? AND kind = 'ss' ORDER BY id", [$before, $id]), 'file_name');
         $r = json_decode((string) $o['report'], true) ?: [];
@@ -110,6 +112,7 @@ final class Files
             Http::flash('error', sprintf('「%s」を下書きで作りました。止まった所が %d件あるので、まだ出せません', $o['file_name'], count($r['stops'] ?? [])));
         } else {
             Http::flash('ok', sprintf('「%s」を作りました。確かめること %d件', $o['file_name'], count($r['notes'] ?? []) + (int) ($r['checks'] ?? 0))
+                . ($open !== [] ? '（確認待ちのまま ' . count($open) . '件：' . implode('・', $open) . '）' : '')
                 . ($also !== [] ? '。単発契約の店の別ファイル「' . implode('」「', $also) . '」も作りました' : ''));
         }
         Http::redirect('/files?m=' . $ym . '#o' . $id);

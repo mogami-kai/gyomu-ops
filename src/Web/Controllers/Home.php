@@ -23,6 +23,9 @@ final class Home
         $c = Claims::week($p);
         $todo = [];
 
+        if (($ln = View::lineStale()) !== null) {
+            $todo[] = ['取り込み', 'LINE が ' . $ln . ' から届いていない。Mac の30分おきの取り込み（every30）を動かす', '/imports?m=' . substr($today, 0, 7), '見る', 'bad'];
+        }
         $st = Db::value("SELECT MAX(created_at) FROM imports WHERE kind LIKE 'shiftalk%'");
         if ($st === null || strtotime((string) $st) < strtotime('-1 day')) {
             $todo[] = ['取り込み', 'シフトークを取り込む' . ($st ? '（前は ' . date('n/j', strtotime((string) $st)) . '）' : ''), '/imports?m=' . substr($today, 0, 7), '取り込む', 'warn'];
@@ -30,10 +33,6 @@ final class Home
         $sh = Db::value("SELECT MAX(created_at) FROM imports WHERE kind = 'shift'");
         if ($sh === null || strtotime((string) $sh) < strtotime('-3 days')) {
             $todo[] = ['取り込み', '総合シフトを取り込む' . ($sh ? '（前は ' . date('n/j', strtotime((string) $sh)) . '）' : ''), '/imports?m=' . substr($today, 0, 7), '取り込む', 'info'];
-        }
-        $ln = Db::value("SELECT MAX(created_at) FROM imports WHERE kind = 'line'");
-        if ($ln === null || strtotime((string) $ln) < strtotime('-1 day')) {
-            $todo[] = ['取り込み', 'LINE の実施報告を取り込む' . ($ln ? '（前は ' . date('n/j', strtotime((string) $ln)) . '）' : ''), '/imports?m=' . substr($today, 0, 7), '取り込む', 'info'];
         }
         $un = (int) Db::value('SELECT COUNT(*) FROM unlinked_names');
         if ($un > 0) {
@@ -95,6 +94,10 @@ final class Home
             $areas = null;
             foreach (Files::due($m, $today) as $d) {
                 if ($d['state'] === 'submitted') {
+                    $r = json_decode((string) Db::value('SELECT report FROM outputs WHERE id = ?', [$d['id']]), true) ?: [];
+                    if (isset($r['sig']) && $r['sig'] !== \App\Output\Due::sig(\App\Output\Due::lines($d['kind'], $d['period'], $d['sep'], $today))) {
+                        $todo[] = ['ファイル', '出したあとに申請が変わった：' . $d['label'] . '（作り直して出し直す）', '/files?m=' . $m . '#hist', '見る', 'bad'];
+                    }
                     continue;
                 }
                 if ($d['kind'] === 'kr') {

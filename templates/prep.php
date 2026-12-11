@@ -101,8 +101,8 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
     <span class="on"><?= h(['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '首都圏 内訳書'][$f['kind']]) ?><span class="sub"><?= h($f['sub']) ?></span></span>
     <span class="oa">
       <?php if ($f['st'] === 'made'): ?><a class="ok" href="<?= h(\App\Web\Controllers\Flow::url('/files', $m, $area) . '#' . $f['key']) ?>">作成済・未提出</a>
-      <?php elseif (in_array($f['st'], ['can', 'redo'], true)): ?><span class="ok"><?= $f['st'] === 'redo' ? '中身が変わった' : '出せる' ?></span>
-        <?php if ($can && $f['can']): ?><form method="post" action="/files/build" class="inl"><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><button class="sbtn pri"><?= $f['st'] === 'redo' ? '作り直す' : '作る' ?></button></form><?php endif; ?>
+      <?php elseif (in_array($f['st'], ['can', 'redo'], true)): ?><span class="<?= $f['st'] === 'redo' ? 'chg' : 'ok' ?>"><?= $f['st'] === 'redo' ? '作った後に変わった' : '出せる' ?></span>
+        <?php if ($can && $f['can']): ?><form method="post" action="/files/build" class="inl"<?= $f['open'] !== [] ? ' data-confirm="' . h('確認待ちが ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。このまま作ると、ファイルの「確かめること」に入り、確認待ちのまま作った記録が残ります。作りますか？') . '"' : '' ?>><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><button class="sbtn pri"><?= $f['st'] === 'redo' ? '作り直す' : '作る' ?></button></form><?php endif; ?>
       <?php else: ?>
         <?php if ($f['stop'] > 0): ?><button type="button" class="ostop" data-file="<?= h($f['key']) ?>" aria-pressed="false">止まっている <?= max($stops($f), 1) ?>件</button><?php endif; ?>
         <?php if ($wait !== []): ?><span class="sub"><?= h(preg_replace('/の後に作成$/u', 'から', $wait[0][0])) ?></span><?php endif; ?>
@@ -159,7 +159,7 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
 
 <template id="t-remind">
   <div class="dh"><div class="tt"><h2 id="drName">催促文</h2><button type="button" class="x" data-close aria-label="閉じる">×</button></div>
-    <div class="sub">コピーして LINE に貼る。コピーしたら催促した記録が残る（送るのは人）</div></div>
+    <div class="sub">コピーして LINE に貼る。送ったら「LINE に送った」を押す（押したときだけ催促の記録が残る。送るのは人）</div></div>
   <div class="db" id="remBody"></div>
   <div class="dfoot"><button type="button" class="sbtn" data-close>閉じる</button></div>
 </template>

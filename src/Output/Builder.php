@@ -22,13 +22,17 @@ final class Builder
 {
     public const KINDS = ['kr' => '関信越 費用報告書', 'kw' => '関信越 週の計算', 'km' => '関信越 実費明細r6', 'sm' => '首都圏 交通費等内訳書', 'ss' => '単発の店 交通費等内訳書'];
 
-    /** 首都圏の月は、単発契約の店の別ファイル（【店】首都圏交通費等内訳書）も一緒に作る。返すのは本体（無ければ最後に作った物） */
     /** 作った人（出力の記録に残す） */
     private static string $by = '';
 
-    public static function build(string $kind, string $period, string $by = ''): int
+    /** 確認待ちのまま作った行の人（出力の記録に残す） */
+    private static array $open = [];
+
+    /** 首都圏の月は、単発契約の店の別ファイル（【店】首都圏交通費等内訳書）も一緒に作る。返すのは本体（無ければ最後に作った物） */
+    public static function build(string $kind, string $period, string $by = '', array $open = []): int
     {
         self::$by = $by;
+        self::$open = array_values($open);
         if ($kind !== 'sm') {
             return self::buildOne($kind, $period, null);
         }
@@ -131,13 +135,14 @@ final class Builder
             $xlsx = $to;
         }
         $rel = substr($xlsx, strlen(rtrim((string) Config::get('out_dir'), '/')) + 1);
+        $cur = Due::lines($kind, $period, $label);
         return Db::insert(
             'INSERT INTO outputs (kind, period, file_name, path, sha256, blocked, report) VALUES (?, ?, ?, ?, ?, ?, ?)',
             [$kind, $period, basename($xlsx), $rel, hash_file('sha256', $xlsx), $stops === [] ? 0 : 1, json_encode([
                 'stops' => array_values(array_unique($stops)), 'checks' => $kind === 'kr' ? 0 : $checks,
                 'notes' => array_values(array_unique($kind === 'kr' ? array_merge($checkList, $notes) : $notes)), 'check_list' => $checkList, 'log' => mb_substr($out, -4000),
                 'html' => $html === null ? null : substr($html, strlen(rtrim((string) Config::get('out_dir'), '/')) + 1),
-                'label' => $label, 'by' => self::$by !== '' ? self::$by : null, 'totals' => $totals, 'corrected' => $corrected, 'sig' => Due::sig(Due::lines($kind, $period, $label)),
+                'label' => $label, 'by' => self::$by !== '' ? self::$by : null, 'totals' => $totals, 'corrected' => $corrected, 'sig' => Due::sig($cur), 'rows' => Due::snap($cur), 'open' => $kind === 'ss' ? [] : self::$open,
                 'name' => $kind === 'kw' ? ($args[(int) array_search('--name', $args, true) + 1] ?? null) : ($kind === 'kr' ? Week::partLabel($period) : null),
                 'weeks' => $kind === 'kr' ? $weeks : null,
                 'base' => $base === null ? null : ['id' => (int) $base['id'], 'file_name' => $base['file_name'], 'submitted' => $base['submitted_at'] !== null],

@@ -142,6 +142,19 @@
         if (s) s.textContent = `催促 ${at}`;
       }
     };
+    // 催促の記録は「送った」を押したときだけ残す（コピーしただけでは送ったか分からない）
+    const sentBtn = (after, items) => {
+      if (after.nextElementSibling && after.nextElementSibling.dataset.sent !== undefined) return;
+      const s = document.createElement('button');
+      s.type = 'button'; s.className = 'sbtn sm pri'; s.dataset.sent = ''; s.textContent = 'LINE に送った';
+      s.addEventListener('click', () => {
+        s.disabled = true;
+        remember(items).then((res) => {
+          if (res && res.at) { markReminded(items, res.at); s.textContent = `催促の記録を残した（${res.at}）`; } else { s.disabled = false; s.textContent = '記録できなかった。もう一度押す'; }
+        });
+      });
+      after.after(s);
+    };
     const compose = () => {
       const groups = new Map();
       for (const c of $$('.pick:checked')) {
@@ -173,10 +186,8 @@
         const ta = document.createElement('textarea'); ta.id = `rem-${i}`; ta.rows = Math.min(14, g.text.split('\n').length + 1); ta.value = g.text;
         const b = document.createElement('button'); b.type = 'button'; b.className = 'sbtn pri'; b.textContent = 'コピー';
         b.addEventListener('click', () => {
-          copyText(ta).then(() => remember(g.items)).then((res) => {
-            b.textContent = 'コピーしました';
-            if (res && res.at) markReminded(g.items, res.at);
-          }).catch(() => { ta.select(); b.textContent = '選んだ文を ⌘C でコピー'; });
+          copyText(ta).then(() => { b.textContent = 'コピーしました'; sentBtn(b, g.items); })
+            .catch(() => { ta.select(); b.textContent = '選んだ文を ⌘C でコピー'; sentBtn(b, g.items); });
         });
         const btns = document.createElement('div'); btns.className = 'btns'; btns.append(b);
         sec.append(h, ta, btns);
@@ -214,7 +225,7 @@
       if ((b = t.closest('[data-open]'))) { opener = b; fill(b.dataset.open); return; }
       if (t.closest('[data-next]')) { const x = nextOpen(cur); if (x) fill(x); return; }
       if (t.closest('[data-close]') || t.closest('#bd')) { closeDr(); return; }
-      if ((b = t.closest('[data-remind]'))) remember([b.dataset.remind]).then((res) => { if (res && res.at) markReminded([b.dataset.remind], res.at); });
+      if ((b = t.closest('[data-remind]'))) sentBtn(b, [b.dataset.remind]);
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) closeDr(); });
 

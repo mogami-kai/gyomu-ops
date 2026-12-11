@@ -41,6 +41,9 @@
   <?php endif; ?>
 </header>
 <main>
+<?php if (!empty($lineStale)): ?>
+  <div class="flash error stale" role="alert">LINE が <?= h($lineStale) ?> から届いていません（Mac の30分おきの取り込みが止まっている）。止まっている間は、未提出と「実施報告が無い日」が正しく出ません。</div>
+<?php endif; ?>
 <?php foreach ($flash as $f): ?>
   <div class="flash <?= $f['type'] === 'error' ? 'error' : 'ok' ?>" role="<?= $f['type'] === 'error' ? 'alert' : 'status' ?>"><?= h($f['message']) ?>
   <?php if (!empty($f['undo'])): $u = $f['undo']; ?>

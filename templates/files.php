@@ -47,7 +47,7 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
     <span class="c-amt num"><?= $f['n'] ? $yen($f['tot']['gross']) : '<span class="dash">—</span>' ?></span>
     <span class="c-st c-why">
       <span class="pill <?= $pc ?>"><?= h($pw) ?></span>
-      <?php if ($f['st'] === 'redo'): ?><span class="why">変更あり・再作成が必要</span><?php endif; ?>
+      <?php if ($f['st'] === 'redo'): ?><span class="why"><?= $f['changes'] !== [] ? '作った後に ' . count($f['changes']) . '行変わった・作り直す' : '作った後に申請が変わった・作り直す' ?></span><?php endif; ?>
       <?php if (in_array($f['st'], ['made', 'sent', 'redo'], true)): ?><span class="sub"><?= h(($v['submitted_at'] !== null ? '提出 ' . $dt($v['submitted_at']) : '出力 ' . $dt($v['made_at'])) . ($f['versions'] > 1 ? '・' . $f['versions'] . '版目' : '')) ?><?= $v['submitted_at'] === null && $f['sent'] !== null ? '・前の版は提出済' . ($f['kind'] === 'kr' ? '' : '（出し直しは訂正版）') : '' ?></span><?php endif; ?>
       <?php foreach ($f['st'] === 'sent' || $f['st'] === 'made' ? [] : $f['why'] as $w): ?><?= $whyLink($w, $f) ?><?php endforeach; ?>
       <?php if ($f['kind'] === 'ss'): ?><span class="sub">首都圏と一緒に作成</span><?php endif; ?>
@@ -103,7 +103,7 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
     <?php if ($outs === []): ?><tr><td colspan="4" class="sub">まだありません。</td></tr><?php endif; ?>
     <?php foreach ($outs as $o): $id = (int) $o['id']; ?>
       <tr id="o<?= $id ?>">
-        <td data-l="出力" class="src-at"><?= h($dt($o['made_at'])) ?><span class="sub"><?= (int) $o['version'] ?>版目<?= isset($o['report']['by']) ? '・' . h($o['report']['by']) : '' ?></span></td>
+        <td data-l="出力" class="src-at"><?= h($dt($o['made_at'])) ?><span class="sub"><?= (int) $o['version'] ?>版目<?= isset($o['report']['by']) ? '・' . h($o['report']['by']) : '' ?></span><?php if (!empty($o['report']['open'])): ?><span class="sub tchk">確認待ち <?= count($o['report']['open']) ?>件のまま</span><?php endif; ?></td>
         <td data-l="ファイル"><span class="b"><?= h(Builder::KINDS[$o['kind']] ?? $o['kind']) ?> <?= h($o['label']) ?></span><span class="sub"><?= h($o['file_name']) ?></span></td>
         <td data-l="状況"><?= $o['submitted_at'] !== null ? '<span class="pill ok">提出済 ' . h(date('n/j', strtotime($o['submitted_at']))) . '</span>' : ((int) $o['blocked'] ? '<span class="pill ng">下書き（直してから）</span>' : '<span class="pill done">出力済</span>') ?></td>
         <td data-l="" class="nw"><a class="sbtn sm" href="/files/<?= $id ?>/download">ダウンロード</a></td>
@@ -137,12 +137,15 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
     <section class="sec"><h3>作る前の確認</h3>
       <ul class="chk-list"><?php foreach ($f['checks'] as [$k, $s, $say]): ?><li class="<?= $s ?>"><b><?= $s === 'ok' ? '✓' : ($s === 'ng' ? '×' : '!') ?></b><span><?= h($k) ?>：<?= h($say) ?></span></li><?php endforeach; ?></ul>
       <?php if ($f['why'] !== [] && !in_array($f['st'], ['made', 'sent'], true)): ?><p class="it-t tng">作成不可：<?= h(implode('・', array_column($f['why'], 0))) ?></p><?php endif; ?>
-      <?php if ($f['st'] === 'redo'): ?><p class="it-t tchk">作った後に申請が変わった。作り直してから出す</p><?php endif; ?>
+      <?php if ($f['st'] === 'redo'): ?><p class="it-t tchk">作った後に申請が変わった。作り直してから出す<?= $v['submitted_at'] !== null ? '（もう出した版と違う）' : '' ?></p>
+        <?php if ($f['changes'] !== []): ?><ul class="iss chg"><?php foreach (array_slice($f['changes'], 0, 8) as $s): ?><li class="chk"><b>変更</b><?= h($s) ?></li><?php endforeach; ?><?php if (count($f['changes']) > 8): ?><li class="chk"><b>ほか</b><?= count($f['changes']) - 8 ?>行</li><?php endif; ?></ul><?php endif; ?>
+      <?php endif; ?>
     </section>
     <?php if ($v !== null): ?>
     <section class="sec"><h3>いまの版</h3>
       <p class="sub"><?= h($v['file_name']) ?>・出力 <?= h($dt($v['made_at'])) ?><?= $v['submitted_at'] !== null ? '・提出 ' . h($dt($v['submitted_at'])) : '' ?></p>
       <?php if (!empty($r['stops'])): ?><ul class="iss"><?php foreach ($r['stops'] as $s): ?><li class="ng"><b>止まった</b><?= h($s) ?></li><?php endforeach; ?></ul><?php endif; ?>
+      <?php if (!empty($r['open'])): ?><p class="it-t tchk">確認待ちのまま作った：<?= h(implode('・', $r['open'])) ?>（<?= h($r['by'] ?? '') ?>）</p><?php endif; ?>
       <?php if (!empty($r['notes'])): ?><details class="memo"><summary>確かめること <?= count($r['notes']) ?>件</summary><ul><?php foreach ($r['notes'] as $s): ?><li><?= h($s) ?></li><?php endforeach; ?></ul></details><?php endif; ?>
       <?php if (!empty($r['base'])): ?><details class="memo"><summary><?= !empty($r['corrected']) ? '訂正版：提出した版からの変わり' : '前の版からの変わり' ?></summary><?php if (!empty($r['diff'])): ?><ul><?php foreach ($r['diff'] as $s): ?><li><?= h($s) ?></li><?php endforeach; ?></ul><?php else: ?><p class="sub">額の変わりはありません</p><?php endif; ?></details><?php endif; ?>
       <?php if (!(int) $v['blocked']): $msg = Builder::message($v + ['report' => json_encode($r)]); ?>
@@ -158,7 +161,7 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
   <?php if ($can): ?>
   <div class="df">
     <?php if ($f['kind'] !== 'ss'): ?>
-    <form method="post" action="/files/build" class="inl">
+    <form method="post" action="/files/build" class="inl"<?= $f['open'] !== [] ? ' data-confirm="' . h('確認待ちが ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。このまま作ると、ファイルの「確かめること」に入り、確認待ちのまま作った記録が残ります。作りますか？') . '"' : '' ?>>
       <?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>">
       <button class="sbtn<?= in_array($f['st'], ['can', 'redo'], true) ? ' pri' : '' ?>"<?= $f['can'] ? '' : ' disabled' ?>><?= $v === null ? 'この内容で作成' : '作り直す' ?></button>
     </form>

@@ -139,7 +139,7 @@
         const [who, period, kind] = it.split('|');
         const r = $$(`${kind === 'hotel' ? '#lHotel' : '#lTravel'} .row`).find((x) => x.dataset.who === who && x.dataset.week === period);
         const s = r && $('.rem', r);
-        if (s) s.textContent = `催促 ${at}`;
+        if (s) s.textContent = at;
       }
     };
     // 催促の記録は「送った」を押したときだけ残す（コピーしただけでは送ったか分からない）

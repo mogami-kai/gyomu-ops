@@ -270,8 +270,8 @@
 @media (max-width:767px){.std .ostrip .oi{flex:1 1 100%;justify-content:space-between}.std .ostrip .ostop{height:44px}}
 .std .wstat .byf{border:0;background:none;padding:0 2px;color:var(--navy);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .std .wstat .byf[aria-pressed=true]{font-weight:700;text-decoration-thickness:2px}
-.std .c-st .by{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--edge);border-radius:4px;font-size:12px;line-height:18px;color:var(--sub);vertical-align:1px}
-.std .c-st .by.office,.std .c-st .by.both{border-color:#c9d3e6;color:var(--navy)}
+.std .by{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--edge);border-radius:4px;font-size:12px;line-height:18px;color:var(--sub);vertical-align:1px}
+.std .by.office,.std .by.both{border-color:#c9d3e6;color:var(--navy)}
 .std .tools{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .std .tools .fbox{flex:1;min-width:280px}
 .std .chips{display:inline-flex;gap:4px}
@@ -465,4 +465,34 @@
 }
 @media (max-width:760px){
   .std .l .c-sel{min-width:44px;min-height:44px;margin:-10px 0 0 -10px;padding:10px;cursor:pointer}
+}
+/* 提出前整理の一覧：1件1行・セルに分ける（表計算のように）。入りきらない文字は … で切り、上に乗せると全部出る。幅が足りないときは横に動き、名前は左に残る */
+.std .sheet{overflow-x:auto;container-type:inline-size}
+.std .l{grid-template-columns:24px 96px minmax(140px,1.5fr) 88px minmax(110px,1.2fr) 80px 92px 96px minmax(140px,1.5fr) 128px;column-gap:0;padding:0 16px}
+.std .sheet>.lh,.std .sheet>.list{min-width:1026px}
+.std .l>*{display:block;min-width:0;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;border-left:1px solid var(--line)}
+.std .lh.l{align-items:stretch}
+.std .lh.l>*{line-height:36px}
+.std .row.l{min-height:40px;padding-top:0;padding-bottom:0;align-items:stretch;background:var(--w)}
+.std .row.l>*{line-height:40px}
+.std .l>.c-sel{display:flex;align-items:center;justify-content:center;padding:0;border-left:0;overflow:visible}
+.std .l>.c-amt{text-align:right}
+.std .l .c-name.nm{margin:0;border-radius:0;font-size:14px;font-weight:600;line-height:40px;padding:0 8px}
+.std .l .c-store,.std .l .c-src,.std .l .c-rem{color:var(--sub)}
+.std .l .c-per{font-variant-numeric:tabular-nums}
+.std .l .pill,.std .l .by{vertical-align:middle;margin-left:0;position:relative;top:-2px}
+.std .l>.c-sel,.std .l>.c-name{position:sticky;z-index:1;background:inherit}
+.std .l>.c-sel{left:0}
+.std .l>.c-name{left:24px}
+.std .sheet .gh{position:sticky;left:0;width:100cqw;box-sizing:border-box}
+@media (max-width:760px){
+  .std .sheet .lh.l{display:grid!important}
+  .std .sheet .l{grid-template-columns:44px 96px 170px 88px 150px 80px 92px 96px 220px 128px;grid-template-areas:none;padding:0}
+  .std .sheet>.lh,.std .sheet>.list{min-width:1164px}
+  .std .row.l{min-height:44px}
+  .std .row.l>*,.std .l .c-name.nm{line-height:44px}
+  .std .l .c-sel,.std .l .c-name,.std .l .c-per,.std .l .c-amt,.std .l .c-st{grid-area:auto}
+  .std .l .c-st{text-align:left}
+  .std .l>.c-sel{margin:0;padding:0;min-height:44px;cursor:pointer}
+  .std .l>.c-name{left:44px;border-right:1px solid var(--edge)}
 }

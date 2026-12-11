@@ -70,18 +70,22 @@ $list = static function (string $k, array $rs) use ($weekOf, $yen, $pill, $md, $
             $e = $r['e'];
             $rem = $reminded[$e['who'] . '|' . $e['period'] . '|' . $k] ?? null;
             $pay = $r['pay'] ?? null;
+            $store = $e['store'] . ($r['co'] !== '' ? '・' . $r['co'] : '');
+            $why = $r['say'] !== '' && $r['st'] !== 'ok' ? $r['say'] : '';
             $html .= '<div class="row l" data-id="' . h($e['id']) . '" data-st="' . $r['st'] . '" data-by="' . h($r['by']) . '" data-files="' . h($r['files']) . '"' . (!empty($r['block']) ? ' data-block="1"' : '') . ' data-area="' . h($e['area']) . '" data-week="' . h($e['period']) . '" data-who="' . h($e['who']) . '"'
                 . ' data-q="' . h(mb_strtolower($e['name'] . ' ' . $e['store'] . ' ' . $r['co'])) . '"'
                 . ($pay !== null ? ' data-pay="' . (int) $pay['person'] . ',' . (int) $pay['company'] . ',' . (int) $pay['partner'] . '"' : '') . '>'
                 . '<label class="c-sel">' . ($r['ask'] !== null && $can ? '<input type="checkbox" class="pick" aria-label="' . h($e['name']) . 'を催促に入れる" data-ask="' . h($r['ask']) . '" data-name="' . h($e['name']) . '" data-co="' . h($r['co']) . '" data-pid="' . (int) $e['pid'] . '" data-period="' . h($e['period']) . '" data-plabel="' . h($e['week']) . '" data-kind="' . $k . '" data-who="' . h($e['who']) . '">' : '') . '</label>'
-                . '<button type="button" class="nm c-name" data-open="' . h($e['id']) . '" aria-label="' . h($e['name'] . '　' . $e['store'] . 'を開く') . '"><span class="t">' . h($e['name']) . '</span><span class="sub">' . h($e['store']) . ($r['co'] !== '' ? '・' . h($r['co']) : '') . '</span></button>'
-                . '<span class="c-per">' . h($r['per']) . '<span class="sub">' . h($r['sub']) . '</span></span>'
+                . '<button type="button" class="nm c-name" data-open="' . h($e['id']) . '" aria-label="' . h($e['name'] . '　' . $e['store'] . 'を開く') . '" title="' . h($e['name']) . '">' . h($e['name']) . '</button>'
+                . '<span class="c-store" title="' . h($store) . '">' . h($store) . '</span>'
+                . '<span class="c-per">' . h($r['per']) . '</span>'
+                . '<span class="c-src" title="' . h($r['sub']) . '">' . h($r['sub']) . '</span>'
                 . '<span class="c-amt num">' . ($r['amt'] === null ? '<span class="dash">—</span>' : $yen($r['amt'])) . '</span>'
-                . '<span class="c-st">' . $pill($r['st'], $r['st'] === 'ok' && $r['say'] !== '' && $k === 'travel' && $e['kind'] === 'line' ? '確認済' : null)
-                . ($r['by'] !== '' ? '<span class="by ' . $r['by'] . '">' . ['self' => '本人', 'office' => '事務', 'both' => '本人・事務'][$r['by']] . '</span>' : '')
-                . ($r['say'] !== '' && $r['st'] !== 'ok' ? '<span class="why">' . h($r['say']) . '</span>' : '')
-                . ($rem !== null ? '<span class="sub rem">催促 ' . h(date('n/j G:i', strtotime($rem['at']))) . ($rem['n'] > 1 ? '（' . $rem['n'] . '回）' : '') . '</span>' : '<span class="sub rem"></span>')
-                . '</span></div>';
+                . '<span class="c-st">' . $pill($r['st'], $r['st'] === 'ok' && $r['say'] !== '' && $k === 'travel' && $e['kind'] === 'line' ? '確認済' : null) . '</span>'
+                . '<span class="c-by">' . ($r['by'] !== '' ? '<span class="by ' . $r['by'] . '">' . ['self' => '本人', 'office' => '事務', 'both' => '本人・事務'][$r['by']] . '</span>' : '') . '</span>'
+                . '<span class="c-why" title="' . h($why) . '">' . h($why) . '</span>'
+                . '<span class="c-rem rem">' . ($rem !== null ? h(date('n/j G:i', strtotime($rem['at']))) . ($rem['n'] > 1 ? '（' . $rem['n'] . '回）' : '') : '') . '</span>'
+                . '</div>';
         }
     }
     return $html;
@@ -140,9 +144,11 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
     <div><span class="lb">個人立替</span><b data-pay="0"></b></div>
     <div><span class="lb">パートナー負担</span><b data-pay="2"></b></div>
   </div>
-  <div class="lh l"><span></span><span>氏名 / 店舗</span><span>期間</span><span class="num">金額</span><span>状況</span></div>
+  <div class="sheet">
+  <div class="lh l"><span class="c-sel"></span><span class="c-name">氏名</span><span>店舗</span><span>期間</span><span>内訳</span><span class="num">金額</span><span>状況</span><span>担当</span><span>理由</span><span>催促</span></div>
   <div class="list" id="lTravel"<?= $view === 'travel' ? '' : ' hidden' ?>><?= $list('travel', $rows['travel']) ?></div>
   <div class="list" id="lHotel"<?= $view === 'hotel' ? '' : ' hidden' ?>><?= $list('hotel', $rows['hotel']) ?></div>
+  </div>
   <?php if ($d['later'] !== null): ?><p class="gnote"><?= h($d['later']['label']) ?>（<?= h($md($d['later']['from'])) ?>〜）以降は、実績を取り込んだあとに出ます。</p><?php endif; ?>
   <p class="sempty" id="empty" hidden></p>
   <p class="tnote">未提出＝LINE のネーム<?= $names_at ? '（' . h(date('n/j G:i', strtotime($names_at))) . ' の発言まで）' : '' ?>か総合シフトに名前があり、申請が無い人。宿泊費は「泊まった」と答えた人と、シフトークで宿が要りそうな人。</p>

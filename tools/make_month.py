@@ -26,7 +26,7 @@ TEMPLATE = os.environ.get('TPL_KANSHINETSU_MONTH') or (
 SHEET = '実費請求書'
 FIRST, LAST = 5, 204
 FIX_ITEMS = ('開始日', '終了日', '日数', '泊数', '起点', '終点', '鉄道運賃',
-             '特急', 'バス', 'タクシー', '備考', '宿泊費', '宿泊備考', '除く')
+             '特急', 'バス', 'タクシー', '有料道路', '走行距離', '備考', '宿泊費', '宿泊備考', '除く')
 
 
 class Row:
@@ -42,6 +42,8 @@ class Row:
         self.express = None
         self.bus = None
         self.taxi = None
+        self.toll = None
+        self.km = None
         self.note = ''
         self.nights = None
         self.hotel = None
@@ -213,6 +215,10 @@ def apply_fix(rows, fixes, run):
             x.bus = mw.num(v)
         elif it == 'タクシー':
             x.taxi = mw.num(v) or None
+        elif it == '有料道路':
+            x.toll = mw.num(v) or None
+        elif it == '走行距離':
+            x.km = mw.num(v) or None
         elif it == '備考':
             x.note = v
         elif it == '宿泊費':
@@ -244,13 +250,18 @@ def finish(rows, month, days_map, run):
             run.check.append('%s %s：起点・終点が読めない（週の表の区間を確かめる）' % (x.store, x.name))
         if x.rail is None:
             run.check.append('%s %s %s〜%s：鉄道運賃が空' % (x.store, x.name, md(x.start), md(x.end)))
-        if getattr(x, 'other', 0):
+        if car(x) > (getattr(x, 'other', 0) or 0):
+            run.check.append('%s %s：車・有料道路・駐車場 %s円が週の表の「その他」に無い（往復料金に入っている）。明細でも鉄道運賃のままにした'
+                             % (x.store, x.name, yen(car(x))))
+            x.toll = x.km = None
+        rest = (getattr(x, 'other', 0) or 0) - car(x)
+        if rest:
             run.check.append('%s %s：週の表の「その他」%s円は明細に欄が無いので入れていない'
-                             % (x.store, x.name, yen(x.other)))
+                             % (x.store, x.name, yen(rest)))
         if x.dates_from == '店' and x.hotel:
             x.dates_from = '店（宿あり）'
         area = AREA[x.store_full[0]]
-        tot = (x.rail or 0) + (x.bus or 0) + (x.taxi or 0) + (x.hotel or 0)
+        tot = (x.rail or 0) + (x.bus or 0) + (x.taxi or 0) + car(x) + (x.hotel or 0)
         if x.days:
             per = tot / x.days
             x.per_day = per
@@ -279,6 +290,11 @@ def finish(rows, month, days_map, run):
         run.check.append('宿の無い %d人は、人ごとの日（make_week が出す 人ごとの日_○週.csv）が無いので店の実施日を入れた：%s'
                          % (len(no_day), '、'.join('%s %s' % (x.store, x.name) for x in no_day[:8])
                             + ('ほか' if len(no_day) > 8 else '')))
+
+
+def car(x):
+    """自動車料金（原本の N列＝走行距離×18＋有料道路・駐車場）"""
+    return (x.km or 0) * 18 + (x.toll or 0)
 
 
 def put(c, val, cached=None):
@@ -332,13 +348,15 @@ def fill(xml, rows):
         vals = {'B': x.start, 'D': x.end, 'E': x.days, 'F': x.name, 'G': x.store,
                 'H': x.origin, 'I': x.dest, 'J': x.rail, 'K': x.express,
                 'L': x.bus, 'M': x.taxi, 'R': x.note, 'W': x.nights,
+                'O': (x.km or 0) if (x.toll or x.km) else None, 'P': x.toll,
                 'Y': x.hotel_note}
         for col, v in vals.items():
             put(mw.cell_of(sd, idx, '%s%d' % (col, r)), v)
         put(mw.cell_of(sd, idx, 'X%d' % r),
             x.hotel_text if x.hotel else None, x.hotel)
-        qv = (x.rail or 0) + (x.bus or 0) + (x.taxi or 0)
+        qv = (x.rail or 0) + (x.bus or 0) + (x.taxi or 0) + car(x)
         xv = x.hotel or 0
+        set_cached(idx.get('N%d' % r), car(x) if (x.toll or x.km) else '')
         set_cached(idx.get('Q%d' % r), qv)
         set_cached(idx.get('AB%d' % r), qv + xv)
         set_cached(idx.get('V%d' % r), xv / x.nights if x.hotel and x.nights else '')
@@ -561,8 +579,8 @@ def page(label, rows, totals, sums, run, out_xlsx):
     e = html.escape
     week_sum = sum(t[4] for t in totals)
     haiso = sum(t[5] for t in totals)
-    other = sum(getattr(x, 'other', 0) or 0 for x in rows)
-    dropped = sum((x.rail or 0) + (x.taxi or 0) + (x.hotel or 0) for x in rows if getattr(x, 'drop', None))
+    other = sum((getattr(x, 'other', 0) or 0) - car(x) for x in rows)
+    dropped = sum((x.rail or 0) + (x.taxi or 0) + car(x) + (x.hotel or 0) for x in rows if getattr(x, 'drop', None))
     h = ['<!doctype html><html lang="ja"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width,initial-scale=1">',
          '<title>確認 %s 実費明細</title><style>' % e(label),
@@ -662,7 +680,7 @@ def main(argv=None):
     if size > BIG_MB:
         run.check.append('ファイルが %.1fMB ある。先方が開けないことがある（11/2 に 38.5MB を開けなかった）。写真の枚数を確かめる' % size)
     week_sum = sum(t[4] for t in totals) - sum(t[5] for t in totals) \
-        - sum(getattr(x, 'other', 0) or 0 for x in rows)
+        - sum((getattr(x, 'other', 0) or 0) - car(x) for x in rows)
     out_html = os.path.join(a.out, '確認_%s_実費明細.html' % label)
     with open(out_html, 'w', encoding='utf-8') as f:
         f.write(page(label, rows, totals, sums, run, out_xlsx))

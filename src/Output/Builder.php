@@ -306,7 +306,11 @@ final class Builder
                 continue;
             }
             $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => '区間', '値' => $l['origin'] . '～' . $l['dest']];
-            $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => '往復料金', '値' => (string) ($l['rail'] + $l['bus'] + $l['express'])];
+            $sp = Claims::split($l);
+            $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => '往復料金', '値' => (string) ($l['rail'] + $l['bus'] + $sp['express'])];
+            if ($sp['toll'] + $sp['km'] > 0) {
+                $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => 'その他', '値' => (string) ($sp['toll'] + $sp['km'] * 18)];
+            }
             if ($l['taxi'] > 0) {
                 $formTaxi[$store] = ($formTaxi[$store] ?? 0) + $l['taxi'];
             }
@@ -457,6 +461,12 @@ final class Builder
                     foreach ($l['receipts'] as $f) {
                         $photos[$f['id']] ??= ['氏名' => $l['name'], '店舗' => self::official($l['store']), '開始日' => $l['start'], '終了日' => $l['end'],
                             '種類' => $f['kind'], 'ファイル' => rtrim((string) Config::get('storage_dir'), '/') . '/' . $f['path']];
+                    }
+                    $sp = Claims::split($l);
+                    foreach (['特急' => $sp['express'], '有料道路' => $sp['toll'], '走行距離' => $sp['km']] as $item => $v) {
+                        if ($v > 0) {
+                            $fix[] = ['店舗' => self::official($l['store']), '氏名' => $l['name'], '週の開始日' => $l['start'], '項目' => $item, '値' => (string) $v];
+                        }
                     }
                     // 宿のある行は、週の表だけだと店の期間・泊数＝日数になる。本人の日付と泊数（宿を入れたならその泊数）を渡す
                     if ($l['hotel'] && $l['hotel_amt'] > 0) {

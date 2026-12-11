@@ -134,6 +134,50 @@ def receipts():
         shutil.rmtree(tmp)
 
 
+def toll():
+    """特急（K列・再掲）、有料道路・駐車場（P列）、走行距離（O列）。N列（km×18＋P）は原本の式のまま、週の「その他」と1円まで合う"""
+    import csv
+    import re
+    tmp = tempfile.mkdtemp()
+    try:
+        src = os.path.join(tmp, 'in')
+        os.makedirs(src)
+        for n, p in WEEKS.items():
+            shutil.copy(p, os.path.join(src, n))
+        rows0, _, sums0, _ = mm.main(['--month', '2026-10', '--in', src, '--out', os.path.join(tmp, 'o1')])
+        x = next(r for r in rows0 if r.rail and not r.taxi and not r.hotel and not getattr(r, 'other', 0))
+        sheet, line = re.search(r'「(.+)」(\d+)行目', x.src).groups()
+        wb = openpyxl.load_workbook(os.path.join(src, x.week))
+        wb[sheet].cell(int(line), 7).value = 2900
+        wb.save(os.path.join(src, x.week))
+        with open(os.path.join(src, '月.csv'), 'w', encoding='utf-8-sig', newline='') as fh:
+            w = csv.writer(fh)
+            w.writerow(['店舗', '氏名', '週の開始日', '項目', '値'])
+            for it, v in (('特急', 1000), ('有料道路', 2000), ('走行距離', 50)):
+                w.writerow([x.store_full, x.name, x.week_start.isoformat(), it, v])
+        import contextlib
+        import io
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rows, _, sums, run = mm.main(['--month', '2026-10', '--in', src, '--out', os.path.join(tmp, 'o2')])
+        assert '週の表から {:,}'.format(sums['AB']) in said.getvalue(), said.getvalue()
+        assert not run.stop, run.stop
+        assert sums['AB'] == sums0['AB'] + 2900, (sums['AB'], sums0['AB'])
+        assert not any(x.name in c and 'その他' in c for c in run.check), [c for c in run.check if x.name in c]
+        i = next(i for i, r in enumerate(rows) if r.name == x.name and r.week_start == x.week_start and r.toll)
+        out = os.path.join(tmp, 'o2', [f for f in os.listdir(os.path.join(tmp, 'o2')) if f.endswith('.xlsx')][0])
+        ws = openpyxl.load_workbook(out)[mm.SHEET]
+        r = mm.FIRST + i
+        assert (ws['K%d' % r].value, ws['O%d' % r].value, ws['P%d' % r].value) == (1000, 50, 2000), (
+            ws['K%d' % r].value, ws['O%d' % r].value, ws['P%d' % r].value)
+        assert str(ws['N%d' % r].value).startswith('=IF(O%d' % r) and str(ws['Q%d' % r].value).startswith('=')
+        assert ooxml_check.check(out)[2] == []
+        print('OK 特急・有料道路・走行距離', sums['AB'])
+    finally:
+        shutil.rmtree(tmp)
+
+
 if __name__ == '__main__':
     main()
     receipts()
+    toll()

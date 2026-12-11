@@ -21,6 +21,19 @@ final class Claims
     public const OLD = '旧様式';
 
     /**
+     * 「新幹線・特急・有料道路など」の内訳。フォームが分けて聞いていればその額、無ければ領収書の種類で分ける。
+     * 先方の r6 は 特急（K列・再掲）と 有料道路・駐車場（P列）・走行距離（O列）が別の列
+     * @return array{express:int, toll:int, km:int}
+     */
+    public static function split(array $l): array
+    {
+        $all = (int) ($l['express'] ?? 0);
+        $toll = isset($l['toll']) ? (int) $l['toll']
+            : min($all, array_sum(array_map(fn(array $r): int => Receipts::toll((string) $r['kind']) ? (int) $r['amount'] : 0, $l['receipts'] ?? [])));
+        return ['express' => $all - $toll, 'toll' => $toll, 'km' => (int) ($l['km'] ?? 0)];
+    }
+
+    /**
      * @param string $period 週の期間（2026-12-1 か、月をまたぐ週のもう一方の月の側 2026-12-1@2026-11）
      * @return array{lines:list<array>, unsubmitted:list<array>, week:string, period:string, from:string, to:string}
      */
@@ -619,6 +632,25 @@ final class Claims
         }
         if ($l['hotels'] !== [] && $l['hotel'] && array_sum(array_column($l['hotels'], 'amount')) !== $l['own_hotel']) {
             $hard[] = sprintf('宿泊費が領収書の額と違う（申請 %s ／ 領収書 %s）', number_format($l['own_hotel']), number_format(array_sum(array_column($l['hotels'], 'amount'))));
+        }
+        // 同じ写真が2回（フォームと LINE の両方など）。宿は同じ日・同じ額の2枚も（撮り直しの二重）
+        $seen = [];
+        foreach ($l['receipts'] as $r) {
+            $k = $r['sha'] !== '' ? 'f' . $r['sha'] : null;
+            $h = $r['kind'] === 'ホテル' && $r['amount'] !== null ? 'h' . $r['date'] . '|' . $r['amount'] : null;
+            foreach (array_filter([$k, $h]) as $key) {
+                if (isset($seen[$key]) && $seen[$key] !== $r['id']) {
+                    $soft[] = sprintf('同じ領収書が2回届いている（%s %s円。片方を消すか、別の物か確かめる）', $r['kind'], $r['amount'] === null ? '?' : number_format($r['amount']));
+                    break;
+                }
+                $seen[$key] = $r['id'];
+            }
+        }
+        if ($l['area'] === '首都圏' && $l['source'] !== 'shiftalk') {
+            $sp = self::split($l);
+            if ($sp['toll'] + $sp['km'] > 0) {
+                $soft[] = sprintf('有料道路・駐車場・車 %s円：首都圏の内訳書に欄が無いので鉄道運賃に入れている（先方に書き方を確かめる）', number_format($sp['toll'] + $sp['km'] * 18));
+            }
         }
         if (($l['area'] === '首都圏' || $l['separate'] !== null) && $l['source'] !== 'shiftalk') {
             // 先方は領収書と内訳書を突き合わせる（9月：「領収書ありだが金額記載なし」で差し戻し）

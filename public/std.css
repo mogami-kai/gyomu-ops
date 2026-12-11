@@ -452,3 +452,17 @@
   .std .kv .tag{white-space:normal}
   .std .grid .tag{font-size:12px;padding:0 6px}
 }
+@media (max-width:760px){
+  .std .sbtn.sm{height:44px}
+  .std .wstat .byf,.std a.why,.std button.link,.std .num>a{display:inline-flex;align-items:center;min-height:44px}
+  .std .memo>summary{padding:12px 0}
+  .std input[type=checkbox],.std input[type=radio]{width:24px;height:24px}
+  .std .inp,.std input:not([type]),.std input[type=text],.std input[type=email],.std input[type=tel],.std input[type=url],.std input[type=number],.std input[type=date],.std input[type=search],.std input[type=password],.std select,.std textarea{min-height:44px;font-size:16px}
+  .std button.toggle{min-width:44px;min-height:44px}
+  .std .num>a{padding:0 18px;margin:0 -18px}
+  .std select#month{font-size:16px}
+  .std .tabs a{min-height:44px;min-width:44px;justify-content:center}
+}
+@media (max-width:760px){
+  .std .l .c-sel{min-width:44px;min-height:44px;margin:-10px 0 0 -10px;padding:10px;cursor:pointer}
+}

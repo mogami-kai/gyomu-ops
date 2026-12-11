@@ -1,0 +1,7 @@
+DROP TABLE IF EXISTS hotels;
+ALTER TABLE fixes MODIFY week_key VARCHAR(10) NOT NULL;
+ALTER TABLE expense_marks MODIFY week_key VARCHAR(10) NOT NULL;
+ALTER TABLE imports DROP COLUMN path;
+ALTER TABLE shift_entries DROP COLUMN tab, DROP COLUMN cell;
+ALTER TABLE shiftalk_rows DROP COLUMN code;
+DROP TABLE IF EXISTS person_codes;

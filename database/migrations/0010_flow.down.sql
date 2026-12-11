@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS change_log;
+DROP TABLE IF EXISTS reminders;
+DROP TABLE IF EXISTS store_areas;

@@ -1,0 +1,180 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Web\Controllers;
+
+use App\Config;
+use App\Db;
+use App\Expense\Separate;
+use App\Expense\Week;
+use App\Output\Builder;
+use App\Web\Http;
+use App\Web\UserError;
+use App\Web\View;
+
+/** 提出ファイル：作る・中身の確かめ・ダウンロード・出した印。版はすべて残す */
+final class Files
+{
+    public static function index(): void
+    {
+        $f = Flow::data();
+        $book = \App\Output\Templates::state('kanshinetsu_report') + ['month' => \App\Output\Templates::month('kanshinetsu_report')];
+        $outs = Db::all("SELECT * FROM outputs WHERE kind <> 'kw' ORDER BY id DESC LIMIT 60");
+        foreach ($outs as &$o) {
+            $o['report'] = json_decode((string) $o['report'], true) ?: [];
+            $o['version'] = count(array_filter(Builder::versions($o['kind'], $o['period'], $o['report']['label'] ?? null), fn($v) => (int) $v['id'] <= (int) $o['id']));
+            $o['label'] = ($o['kind'] === 'kr' ? ($o['report']['name'] ?? Week::partLabel($o['period'])) . 'まで' : (int) substr($o['period'], 5, 2) . '月') . (isset($o['report']['label']) ? ' ' . $o['report']['label'] : '');
+            $o['message'] = Builder::message(array_replace($o, ['report' => json_encode($o['report'])]));
+        }
+        unset($o);
+        View::page('提出ファイル', 'files', $f + [
+            'std' => true, 'outs' => $outs, 'groups' => Separate::groups($f['m']), 'book' => $book,
+            'due' => \App\Output\Due::month($f['m'], $f['d']['entries'], $f['d']['weeks'], date('Y-m-d'), (bool) $book['ok']),
+        ], 'files');
+    }
+
+    /** その月に出すファイル：終わった週の関信越 費用報告書（関信越の行がある週だけ）＋ 月の2つ。state は none / draft / made / submitted */
+    public static function due(string $ym, string $today): array
+    {
+        $out = [];
+        foreach (Week::partsOfMonth($ym) as $part) {
+            $c = \App\Expense\Claims::week($part);
+            if ($c['to'] >= $today || array_filter($c['lines'], fn($l) => $l['area'] === '関信越') === []) {
+                continue;
+            }
+            $out[] = ['kr', $part, '関信越 費用報告書 ' . Week::partLabel($part) . 'まで'];
+        }
+        $m = (int) substr($ym, 5, 2);
+        $out[] = ['km', $ym, "関信越 実費明細r6 {$m}月"];
+        $out[] = ['sm', $ym, "首都圏 交通費等内訳書 {$m}月"];
+        foreach (Builder::separateLabels($ym) as $s) {
+            $out[] = ['ss', $ym, "【{$s}】首都圏交通費等内訳書 {$m}月", $s];
+        }
+        foreach ($out as &$d) {
+            $vs = Builder::versions($d[0], $d[1], $d[3] ?? null);
+            $o = array_values(array_filter($vs, fn($v) => $v['submitted_at'] !== null))[0] ?? ($vs[0] ?? null);
+            $d = ['kind' => $d[0], 'period' => $d[1], 'label' => $d[2], 'id' => $o['id'] ?? null,
+                'state' => $o === null ? 'none' : ($o['submitted_at'] !== null ? 'submitted' : ((int) $o['blocked'] ? 'draft' : 'made'))];
+        }
+        return $out;
+    }
+
+    /** 単発契約（代理店発注）の店を、月の店×週ごとに選ぶ */
+    public static function separate(): void
+    {
+        $m = Http::post('m');
+        if (!preg_match('/^\d{4}-\d{2}$/', $m)) {
+            throw new UserError('月が読めません');
+        }
+        $on = is_array($_POST['on'] ?? null) ? $_POST['on'] : [];
+        $names = is_array($_POST['label'] ?? null) ? $_POST['label'] : [];
+        $pick = [];
+        foreach ($on as $id => $v) {
+            if (is_string($id) && is_string($names[$id] ?? null)) {
+                $pick[$id] = $names[$id];
+            }
+        }
+        $n = Separate::save($m, $pick);
+        Http::flash('ok', $n ? '別ファイルにする店を決めました。作ってあったファイルは作り直してください' : '変わりはありません');
+        Http::redirect('/files?m=' . $m . '#sep');
+    }
+
+    public static function build(): void
+    {
+        $kind = Http::post('kind');
+        $period = Http::post('period');
+        if (!in_array($kind, ['kr', 'km', 'sm'], true)) {
+            throw new UserError('作るファイルの種類が分かりません');
+        }
+        $ok = $kind === 'kr' ? preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $period) : preg_match('/^\d{4}-\d{2}$/', $period);
+        if (!$ok) {
+            throw new UserError('期間が読めません');
+        }
+        // 直していない不備・地域の分からない店があるうちは作らない（下書きも作らない）
+        $ym = $kind === 'kr' ? Week::part($period)[1] : $period;
+        $d = \App\Expense\Prep::month($ym, date('Y-m-d'));
+        foreach (\App\Output\Due::month($ym, $d['entries'], $d['weeks'], date('Y-m-d'), (bool) \App\Output\Templates::state('kanshinetsu_report')['ok']) as $x) {
+            if ($x['kind'] === $kind && $x['period'] === $period) {
+                $fix = array_filter($x['why'], fn($w) => in_array($w[1], ['ng', 'area', 'book'], true));
+                if ($fix !== []) {
+                    throw new UserError('まだ作れません：' . implode('・', array_column($fix, 0)) . '。提出前整理で直してから作ってください');
+                }
+            }
+        }
+        $before = (int) Db::value('SELECT COALESCE(MAX(id), 0) FROM outputs');
+        $id = Builder::build($kind, $period);
+        $o = Db::one('SELECT * FROM outputs WHERE id = ?', [$id]);
+        $also = array_column(Db::all("SELECT file_name FROM outputs WHERE id > ? AND id <> ? AND kind = 'ss' ORDER BY id", [$before, $id]), 'file_name');
+        $r = json_decode((string) $o['report'], true) ?: [];
+        if ((int) $o['blocked'] === 1) {
+            Http::flash('error', sprintf('「%s」を下書きで作りました。止まった所が %d件あるので、まだ出せません', $o['file_name'], count($r['stops'] ?? [])));
+        } else {
+            Http::flash('ok', sprintf('「%s」を作りました。確かめること %d件', $o['file_name'], count($r['notes'] ?? []) + (int) ($r['checks'] ?? 0))
+                . ($also !== [] ? '。単発契約の店の別ファイル「' . implode('」「', $also) . '」も作りました' : ''));
+        }
+        Http::redirect('/files?m=' . $ym . '#o' . $id);
+    }
+
+    /** その月の先方の費用報告書を置く（月が替わると先方から届く。事務が置き直す） */
+    public static function book(): void
+    {
+        $f = $_FILES['file'] ?? null;
+        if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'])) {
+            throw new UserError('費用報告書のファイルを選んでください');
+        }
+        \App\Output\Templates::put('kanshinetsu_report', (string) $f['tmp_name']);
+        $m = \App\Output\Templates::month('kanshinetsu_report');
+        Http::flash('ok', '費用報告書' . ($m !== null ? '（' . $m . '月の表）' : '') . 'を置きました。次に作るときから使います');
+        Http::redirect('/files' . (preg_match('/^\d{4}-\d{2}$/', Http::post('m')) ? '?m=' . Http::post('m') : ''));
+    }
+
+    private static function find(string $id): array
+    {
+        return Db::one('SELECT * FROM outputs WHERE id = ?', [(int) $id]) ?? throw new UserError('そのファイルはありません');
+    }
+
+    private static function abs(string $rel): string
+    {
+        $base = realpath((string) Config::get('out_dir')) ?: '';
+        $abs = realpath($base . '/' . $rel) ?: '';
+        if ($base === '' || $abs === '' || !str_starts_with($abs, $base . '/')) {
+            Http::notFound();
+        }
+        return $abs;
+    }
+
+    public static function download(string $id): void
+    {
+        $o = self::find($id);
+        $abs = self::abs($o['path']);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($o['file_name']));
+        header('Content-Length: ' . filesize($abs));
+        readfile($abs);
+    }
+
+    /** 道具が出した「確認」のページ（中の表と、確かめること） */
+    public static function check(string $id): void
+    {
+        $o = self::find($id);
+        $r = json_decode((string) $o['report'], true) ?: [];
+        if (empty($r['html'])) {
+            throw new UserError('このファイルには確認のページがありません');
+        }
+        $abs = self::abs($r['html']);
+        header('Content-Type: text/html; charset=UTF-8');
+        header("Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+        readfile($abs);
+    }
+
+    public static function submitted(string $id): void
+    {
+        $o = self::find($id);
+        if ((int) $o['blocked'] === 1 && $o['submitted_at'] === null) {
+            throw new UserError('止まった所がある下書きは「出した」にできません');
+        }
+        Db::exec('UPDATE outputs SET submitted_at = ? WHERE id = ?', [$o['submitted_at'] === null ? date('Y-m-d H:i:s') : null, (int) $id]);
+        Http::flash('ok', $o['submitted_at'] === null ? '「' . $o['file_name'] . '」を出した印をつけました' : '出した印を外しました');
+        Http::redirect('/files?m=' . ($o['kind'] === 'kr' ? Week::part($o['period'])[1] : $o['period']) . '#o' . (int) $id);
+    }
+}

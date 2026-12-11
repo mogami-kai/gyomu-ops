@@ -1,0 +1,4 @@
+ALTER TABLE events DROP COLUMN user_id;
+DROP TABLE IF EXISTS login_fails;
+DROP TABLE IF EXISTS user_tokens;
+DROP TABLE IF EXISTS users;

@@ -1,0 +1,63 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Web\Controllers;
+
+use App\Db;
+use App\Expense\ChangeLog;
+use App\Expense\Prep as P;
+use App\Expense\Store;
+use App\Expense\Week;
+use App\Web\Auth;
+use App\Web\Http;
+use App\Web\UserError;
+use App\Web\View;
+
+/** 提出前整理：月の申請を交通費と宿泊費に分けて見て、未提出・不備をその場で直す */
+final class Prep
+{
+    public static function index(): void
+    {
+        $f = Flow::data();
+        $periods = array_column($f['d']['weeks'], 'period');
+        View::page('提出前整理', 'prep', $f + [
+            'std' => true,
+            'names_at' => \App\Import\LineNames::latest(),
+            'reminded' => P::reminded($periods),
+            'log' => ChangeLog::forWeeks($periods),
+            'view' => Http::query('v') === 'hotel' ? 'hotel' : 'travel',
+        ], 'prep');
+    }
+
+    /** 催促文をコピーした記録（送るのは人）。items[] = who|period|kind|person_id */
+    public static function remind(): void
+    {
+        $n = 0;
+        foreach ((array) ($_POST['items'] ?? []) as $it) {
+            $x = explode('|', (string) $it);
+            if (count($x) !== 4 || !preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $x[1]) || !in_array($x[2], ['travel', 'hotel'], true)) {
+                continue;
+            }
+            Db::exec('INSERT INTO reminders (who, person_id, period, kind, user_id) VALUES (?, ?, ?, ?, ?)', [mb_substr($x[0], 0, 140), (int) $x[3] ?: null, $x[1], $x[2], Auth::user()['id'] ?? null]);
+            $n++;
+        }
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(['ok' => true, 'n' => $n, 'at' => date('n/j G:i')]);
+    }
+
+    /** 店の地域を選ぶ（頭の字）。店名からは決めつけない */
+    public static function area(): void
+    {
+        $store = Http::post('store');
+        $pref = Http::post('pref');
+        $p = Http::post('p');
+        if ($store === '' || ($pref !== '' && !isset(\App\Config::get('prefix')[$pref])) || !preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $p)) {
+            throw new UserError('店と地域を選んでください');
+        }
+        $before = Store::area($store);
+        Store::choose($store, $pref);
+        ChangeLog::add(Http::intPost('person_id') ?: null, $store, $p, '店の地域', $before, $pref === '' ? '選び直す' : \App\Config::get('prefix')[$pref][0] . '（' . \App\Config::get('prefix')[$pref][1] . '）');
+        Http::flash('ok', '「' . $store . '」を' . ($pref === '' ? '地域不明に戻しました' : \App\Config::get('prefix')[$pref][1] . '（' . \App\Config::get('prefix')[$pref][0] . '）にしました'));
+        Http::redirect('/prep?m=' . Week::part($p)[1] . (Http::post('view') === 'hotel' ? '&v=hotel' : '') . (in_array(Http::post('farea'), Flow::AREAS, true) ? '&area=' . rawurlencode(Http::post('farea')) : '') . '#' . Http::post('id'));
+    }
+}

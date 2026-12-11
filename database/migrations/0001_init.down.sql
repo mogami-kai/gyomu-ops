@@ -1,0 +1,14 @@
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS outputs;
+DROP TABLE IF EXISTS fixes;
+DROP TABLE IF EXISTS expense_marks;
+DROP TABLE IF EXISTS unlinked_names;
+DROP TABLE IF EXISTS shiftalk_rows;
+DROP TABLE IF EXISTS shift_entries;
+DROP TABLE IF EXISTS imports;
+DROP TABLE IF EXISTS form_files;
+DROP TABLE IF EXISTS form_responses;
+DROP TABLE IF EXISTS person_aliases;
+DROP TABLE IF EXISTS person_emails;
+DROP TABLE IF EXISTS people;
+DROP TABLE IF EXISTS schema_migrations;

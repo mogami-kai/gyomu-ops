@@ -1,0 +1,26 @@
+; TL 回収（gyomu-ops）の PHP の口。setup-ubuntu.sh が値を入れて /etc/php/8.3/fpm/pool.d/gyomu-ops.conf に置く。
+; 請求書チェッカー（www-data）とは別の利用者で動かし、互いの .env・ファイルを読めないようにする。
+[gyomu-ops]
+user = @APP_USER@
+group = @APP_USER@
+listen = /run/php/gyomu-ops.sock
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+pm = ondemand
+pm.max_children = 8
+pm.process_idle_timeout = 30s
+php_admin_value[display_errors] = Off
+php_admin_value[log_errors] = On
+php_admin_value[error_log] = @LOG_DIR@/php.log
+php_admin_value[expose_php] = Off
+php_admin_value[upload_max_filesize] = 20M
+php_admin_value[post_max_size] = 64M
+php_admin_value[max_file_uploads] = 30
+php_admin_value[memory_limit] = 256M
+php_admin_value[max_execution_time] = 180
+php_admin_value[session.save_path] = @APP_DIR@/storage/sessions
+php_admin_value[session.cookie_httponly] = 1
+php_admin_value[session.cookie_secure] = 1
+php_admin_value[session.use_strict_mode] = 1
+php_admin_value[session.upload_progress.enabled] = Off

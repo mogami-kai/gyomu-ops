@@ -219,7 +219,7 @@ final class Expenses
         self::back($p, $key, $fallback);
     }
 
-    /** 旧フォームに欄が無い項目（出勤日数・役割・移動時間）を事務が入れる。空にすると消す */
+    /** フォームに欄が無い項目（出勤日数・役割・移動時間・家との往復・有料道路の額）を事務が入れる。空にすると消す */
     public static function fill(): void
     {
         $pid = Http::intPost('person_id');
@@ -229,14 +229,17 @@ final class Expenses
             throw new UserError('どの行か分かりません');
         }
         $done = [];
-        foreach (['days' => '出勤日数', 'role' => '役割', 'move' => '移動時間'] as $item => $label) {
+        foreach (['days' => '出勤日数', 'role' => '役割', 'move' => '移動時間', 'trips' => '家との往復', 'toll' => '有料道路・駐車場'] as $item => $label) {
             if (!isset($_POST[$item])) {
                 continue;
             }
             $v = mb_substr(Http::post($item), 0, 100);
-            $v = $item === 'days' ? (string) (\Normalizer::normalize($v, \Normalizer::FORM_KC) ?: $v) : $v;
-            if ($item === 'days' && $v !== '' && (!ctype_digit($v) || (int) $v < 1 || (int) $v > 31)) {
-                throw new UserError('出勤日数は 1〜31 の数で入れてください');
+            $v = in_array($item, ['days', 'trips', 'toll'], true) ? str_replace([',', '円'], '', (string) (\Normalizer::normalize($v, \Normalizer::FORM_KC) ?: $v)) : $v;
+            if (in_array($item, ['days', 'trips'], true) && $v !== '' && (!ctype_digit($v) || (int) $v < 1 || (int) $v > 31)) {
+                throw new UserError($label . 'は 1〜31 の数で入れてください');
+            }
+            if ($item === 'toll' && $v !== '' && (!ctype_digit($v) || (int) $v > 1000000)) {
+                throw new UserError('有料道路・駐車場の額は円の数で入れてください');
             }
             if ($item === 'move' && $v !== '' && \App\Expense\Claims::hours($v) === '') {
                 throw new UserError('移動時間が読めません（例：2.5h、2時間30分）');

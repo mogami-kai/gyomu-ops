@@ -102,7 +102,7 @@ final class Files
             }
         }
         $before = (int) Db::value('SELECT COALESCE(MAX(id), 0) FROM outputs');
-        $id = Builder::build($kind, $period);
+        $id = Builder::build($kind, $period, (string) (\App\Web\Auth::user()['name'] ?? ''));
         $o = Db::one('SELECT * FROM outputs WHERE id = ?', [$id]);
         $also = array_column(Db::all("SELECT file_name FROM outputs WHERE id > ? AND id <> ? AND kind = 'ss' ORDER BY id", [$before, $id]), 'file_name');
         $r = json_decode((string) $o['report'], true) ?: [];

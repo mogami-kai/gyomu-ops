@@ -72,8 +72,15 @@ final class OldTravelTest extends DbTestCase
 
         $w = Claims::week('2026-12-1');
         $aoki = $this->line($w, '青木 健');
-        $this->assertTrue($aoki['old']);
         $this->assertSame([3, 'シフト表'], [$aoki['days'], $aoki['days_from']]);
+        $this->assertSame(['実施報告が無い日がある（12/3・12/4・12/5。シフト表に名前があるだけでは出た証拠にならない。LINE で出勤を確かめる）'], $aoki['soft']);
+        foreach (['2026-12-03', '2026-12-04', '2026-12-05'] as $i => $d) {
+            Db::exec('INSERT INTO line_reports (msg_key, posted_day, posted_at, the_date, store_raw, names_raw) VALUES (?, ?, ?, ?, ?, ?)', ['a' . $i, $d, '10:00', $d, 'ビックカメラ立川', '青木 健']);
+        }
+        $w = Claims::week('2026-12-1');
+        $aoki = $this->line($w, '青木 健');
+        $this->assertTrue($aoki['old']);
+        $this->assertSame([3, 'シフト表・実施報告'], [$aoki['days'], $aoki['days_from']]);
         $this->assertSame([], $aoki['hard']);
         $this->assertSame([], $aoki['soft'], '片道×往復×日と合う');
 

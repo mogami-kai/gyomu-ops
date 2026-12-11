@@ -103,7 +103,7 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
     <?php if ($outs === []): ?><tr><td colspan="4" class="sub">まだありません。</td></tr><?php endif; ?>
     <?php foreach ($outs as $o): $id = (int) $o['id']; ?>
       <tr id="o<?= $id ?>">
-        <td data-l="出力" class="src-at"><?= h($dt($o['made_at'])) ?><span class="sub"><?= (int) $o['version'] ?>版目</span></td>
+        <td data-l="出力" class="src-at"><?= h($dt($o['made_at'])) ?><span class="sub"><?= (int) $o['version'] ?>版目<?= isset($o['report']['by']) ? '・' . h($o['report']['by']) : '' ?></span></td>
         <td data-l="ファイル"><span class="b"><?= h(Builder::KINDS[$o['kind']] ?? $o['kind']) ?> <?= h($o['label']) ?></span><span class="sub"><?= h($o['file_name']) ?></span></td>
         <td data-l="状況"><?= $o['submitted_at'] !== null ? '<span class="pill ok">提出済 ' . h(date('n/j', strtotime($o['submitted_at']))) . '</span>' : ((int) $o['blocked'] ? '<span class="pill ng">下書き（直してから）</span>' : '<span class="pill done">出力済</span>') ?></td>
         <td data-l="" class="nw"><a class="sbtn sm" href="/files/<?= $id ?>/download">ダウンロード</a></td>

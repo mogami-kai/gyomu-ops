@@ -22,10 +22,10 @@ final class SplitTest extends DbTestCase
         ], $more)]);
     }
 
-    private function receipt(string $id, string $who, string $store, string $kind, string $date, string $yen, string $sha = ''): void
+    private function receipt(string $id, string $who, string $store, string $kind, string $date, string $yen, string $sha = '', array $more = []): void
     {
-        FormInbox::accept(['form' => 'receipt', 'response_id' => $id, 'email' => null, 'submitted_at' => '2026-12-07 11:00:00', 'answers' => [
-            '誰の分か（名前）' => $who, '案件先' => 'フロンチャー', '稼働店舗' => $store, '種類' => $kind, '利用した日' => $date, '金額（税込）' => $yen]]);
+        FormInbox::accept(['form' => 'receipt', 'response_id' => $id, 'email' => null, 'submitted_at' => '2026-12-07 11:00:00', 'answers' => array_merge([
+            '誰の分か（名前）' => $who, '案件先' => 'フロンチャー', '稼働店舗' => $store, '種類' => $kind, '利用した日' => $date, '金額（税込）' => $yen], $more)]);
         $pk = (int) Db::value('SELECT id FROM form_responses WHERE response_id = ?', [$id]);
         $im = imagecreatetruecolor(900, 1200);
         imagefill($im, 0, 0, imagecolorallocate($im, 250, 250, 240));
@@ -82,7 +82,9 @@ final class SplitTest extends DbTestCase
         $this->assertSame('self', \App\Expense\Prep::by('unsub', true, false));
         $this->assertSame('office', \App\Expense\Prep::by('ng', false, true));
         $this->assertSame('both', \App\Expense\Prep::by('chk', true, true));
-        $this->assertTrue(\App\Expense\Prep::office('同じ領収書が2回届いている（ホテル 9,000円。片方を消すか、別の物か確かめる）'));
+        $this->assertTrue(\App\Expense\Prep::office('領収書の重複の疑い（12/3 ホテル 9,000円が2枚。写真を見て、同じ物なら片方を消す。別の部屋・別の人の分なら確認済みにする）'));
+        $this->assertTrue(\App\Expense\Prep::office('特急と有料道路の内訳が分からない（申請の合計 3,000円・領収書 0円）'));
+        $this->assertFalse(\App\Expense\Prep::office('二重請求の疑い：宿の領収書は会社が払った物なのに、本人も宿泊費 9,000円を出している（本人が払った宿か聞く）'));
         $this->assertTrue(\App\Expense\Prep::office('有料道路・駐車場・車 2,000円：首都圏の内訳書に欄が無いので鉄道運賃に入れている（先方に書き方を確かめる）'));
         $this->assertFalse(\App\Expense\Prep::office('起点か終点が空'));
     }
@@ -95,6 +97,37 @@ final class SplitTest extends DbTestCase
         $this->receipt('r1', '木村 葵', 'ビックカメラ 立川店', 'ホテル', '2026-12-03', '9000', 'same');
         $this->receipt('r2', '木村 葵', 'ビックカメラ 立川店', 'ホテル', '2026-12-03', '9000', 'same');
         $l = Claims::week('2026-12-1')['lines'][0];
-        $this->assertNotEmpty(array_filter($l['soft'], fn($s) => str_starts_with($s, '同じ領収書が2回')), implode("\n", $l['soft']));
+        $this->assertCount(1, $l['receipts'], '中身が同じ写真は1枚として数える');
+        $this->assertSame([], preg_grep('/重複/u', $l['soft']), implode("\n", $l['soft']));
+        $this->assertNotEmpty(preg_grep('/^同じ写真が2回届いた/u', $l['why']));
+
+        $this->receipt('r3', '木村 葵', 'ビックカメラ 立川店', 'ホテル', '2026-12-03', '9000', 'other');
+        $l = Claims::week('2026-12-1')['lines'][0];
+        $this->assertCount(1, preg_grep('/^領収書の重複の疑い/u', $l['soft']), '別の写真で同じ日・同じ額は疑いとして確かめる');
+    }
+
+    /** 会社・パートナーが払った宿の領収書があるのに、本人も宿泊費を出していたら止める */
+    public function testHotelPaidByCompanyIsNotClaimedTwice(): void
+    {
+        Ledger::add('木村 葵');
+        $this->travel('t1', '木村 葵', 'ビックカメラ 立川店', ['ホテルに泊まりましたか' => '泊まった', '泊数' => '1', '宿泊費の合計' => '9000',
+            'ホテルの最寄り駅' => 'C駅', '自宅から店までの移動時間（片道）' => '2h', 'ホテルと店の間の片道運賃' => '0', '電車の合計' => '1000']);
+        $this->receipt('r1', '木村 葵', 'ビックカメラ 立川店', 'ホテル', '2026-12-03', '9000', '', ['払った人' => 'TRENDLINKS']);
+        $l = Claims::week('2026-12-1')['lines'][0];
+        $this->assertCount(1, preg_grep('/^二重請求の疑い：宿の領収書は会社が払った物/u', $l['hard']), implode("\n", $l['hard']));
+        $this->assertStringContainsString('このホテルは会社が払った領収書が届いています。ご自分で払っていなければ、宿泊費を 0 にしてください', \App\Expense\Reminder::returnText($l, '2026-12-1'));
+    }
+
+    /** 今のフォームは特急と有料道路が1つの欄。領収書で分けられなければ推し量らずに事務が入れる */
+    public function testUnknownTollSplitIsAskedNotGuessed(): void
+    {
+        $pid = Ledger::add('上田 空');
+        $this->travel('t1', '上田 空', 'ジョーシン 太田イオンモール店', ['新幹線・特急・有料道路などの合計' => '3000']);
+        $l = Claims::week('2026-12-1')['lines'][0];
+        $this->assertCount(1, preg_grep('/^特急と有料道路の内訳が分からない/u', $l['soft']), implode("\n", $l['soft']));
+        Db::exec('INSERT INTO claim_fills (person_id, store, week_key, item, value) VALUES (?, ?, ?, ?, ?)', [$pid, 'ジョーシン 太田イオンモール店', '2026-12-1', 'toll', '2000']);
+        $l = Claims::week('2026-12-1')['lines'][0];
+        $this->assertSame(['express' => 1000, 'toll' => 2000, 'km' => 0], Claims::split($l));
+        $this->assertSame([], preg_grep('/^特急と有料道路/u', $l['soft']));
     }
 }

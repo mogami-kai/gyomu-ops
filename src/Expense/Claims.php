@@ -133,8 +133,12 @@ final class Claims
             // 払った人：person＝本人の立替（本人に払う）、company＝会社、partner＝パートナー会社（どちらも本人には払わない。先方へは出す）
             $l['hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] === 'person'));
             $l['co_hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] !== 'person'));
+            $fill = $l['person_id'] !== null ? ($fills[$l['person_id'] . '|' . Store::key($l['store'])] ?? []) : [];
+            if (($fill['toll'] ?? '') !== '' && empty($l['lean'])) {
+                [$l['toll'], $l['toll_from']] = [min((int) $fill['toll'], (int) $l['express']), '事務入力'];
+            }
             if ($l['old'] || !empty($l['lean'])) {
-                $l = self::fillOld($l, $l['person_id'] !== null ? ($fills[$l['person_id'] . '|' . Store::key($l['store'])] ?? []) : [], $shiftDays[$l['who']]['dates'] ?? [], $named[$l['who']]['role'] ?? '');
+                $l = self::fillOld($l, $fill, $shiftDays[$l['who']]['dates'] ?? [], $named[$l['who']]['role'] ?? '');
             }
             if (!empty($l['lean'])) {
                 $l = self::leanFare($l);
@@ -167,7 +171,17 @@ final class Claims
         $before = self::lastOrigins($from);
         $out = [];
         foreach ($lines as $l) {
-            $l['receipts'] = $receipts[$l['key']] ?? [];
+            $l['receipts'] = [];
+            $l['dup_files'] = [];
+            $sha = [];
+            foreach ($receipts[$l['key']] ?? [] as $r) {
+                if ($r['sha'] !== '' && isset($sha[$r['sha']])) {
+                    $l['dup_files'][] = $r;
+                    continue;
+                }
+                $sha[$r['sha']] = true;
+                $l['receipts'][] = $r;
+            }
             if ($l['old']) {
                 // 旧フォームにタクシー・特急の欄は無い：届いた領収書の額を使う
                 foreach (['taxi', 'express'] as $f) {
@@ -359,6 +373,12 @@ final class Claims
         }
         if ($l['role'] !== '' && $l['source'] === 'both') {
             $l['role_from'] = 'シフトーク';
+            if ($namedRole !== '' && $namedRole !== $l['role'] && ($fill['role'] ?? '') === '') {
+                $l['role_conflict'] = $namedRole;
+            }
+        }
+        if ((int) ($fill['trips'] ?? 0) > 0) {
+            [$l['trips'], $l['trips_from']] = [(int) $fill['trips'], '事務入力'];
         }
         if (($fill['role'] ?? '') !== '' && ($l['role'] === '' || !empty($l['lean']))) {
             [$l['role'], $l['role_from']] = [$fill['role'], '事務入力'];
@@ -377,7 +397,7 @@ final class Claims
      */
     private static function leanFare(array $l): array
     {
-        $trips = $l['hotel'] ? 1 : $l['days'];
+        $trips = $l['hotel'] ? (int) ($l['trips'] ?? 1) : $l['days'];
         $l['rail'] = $l['oneway_rail'] * 2 * $trips;
         $l['bus'] = $l['oneway_bus'] * 2 * $trips;
         if ($l['hotel'] && Store::area($l['store']) !== '首都圏') {
@@ -541,10 +561,13 @@ final class Claims
             }
             $pid = $r['person_id'] === null ? null : (int) $r['person_id'];
             $who = self::who($pid, $r['raw_name']);
-            $out[$who] ??= ['name' => $r['pname'] ?? $r['raw_name'], 'person_id' => $pid, 'dates' => [], 'cells' => [], 'absent' => [], 'swapped_in' => []];
+            $out[$who] ??= ['name' => $r['pname'] ?? $r['raw_name'], 'person_id' => $pid, 'dates' => [], 'cells' => [], 'absent' => [], 'swapped_in' => [], 'unreported' => []];
             if (isset($att['absent'][(int) $r['id']])) {
                 $out[$who]['absent'][] = $r['the_date'];
                 continue;
+            }
+            if (!isset($att['cells'][$r['the_date']][$r['cell']])) {
+                $out[$who]['unreported'][] = $r['the_date'];
             }
             $out[$who]['dates'][] = $r['the_date'];
             $out[$who]['cells'][$r['cell']] = true;
@@ -554,7 +577,7 @@ final class Claims
                 continue;
             }
             $who = self::who($x['person_id'], (string) $x['pname']);
-            $out[$who] ??= ['name' => $x['pname'], 'person_id' => $x['person_id'], 'dates' => [], 'cells' => [], 'absent' => [], 'swapped_in' => []];
+            $out[$who] ??= ['name' => $x['pname'], 'person_id' => $x['person_id'], 'dates' => [], 'cells' => [], 'absent' => [], 'swapped_in' => [], 'unreported' => []];
             if (!in_array($x['date'], $out[$who]['dates'], true)) {
                 $out[$who]['dates'][] = $x['date'];
                 $out[$who]['swapped_in'][] = $x['date'];
@@ -664,6 +687,26 @@ final class Claims
                 $why[] = '移動時間 ' . $l['move'] . ' で宿泊有り（2時間以上が決まり。9月も 1.5h で通っている）';
             }
         }
+        if (!empty($l['lean']) && $l['hotel'] && !isset($l['trips']) && $l['nights'] > 0 && $l['days'] - 1 > $l['nights']) {
+            $soft[] = sprintf('泊数（%d泊）が出た日（%d日）より少ない。途中で家に帰った日があるか聞く（今は1往復で計算。帰った日があれば、行を開いて往復の回数を入れる）', $l['nights'], $l['days']);
+        }
+        if ($l['area'] === '関信越' && $l['source'] !== 'shiftalk' && empty($l['lean']) && !$l['old'] && (int) $l['express'] > 0 && !isset($l['toll'])) {
+            $rc = array_sum(array_map(fn($r) => Receipts::field($r['kind']) === 'express' ? (int) $r['amount'] : 0, $l['receipts']));
+            if ($rc !== (int) $l['express']) {
+                $soft[] = sprintf('特急と有料道路の内訳が分からない（申請の合計 %s円・領収書 %s円。r6 の K・P 列に要る。行を開いて有料道路・駐車場の額を入れる）', number_format((int) $l['express']), number_format($rc));
+            }
+        }
+        if (isset($l['role_conflict']) && $l['area'] === '関信越') {
+            $soft[] = sprintf('役割がシフトーク（%s）とネーム（%s）で違う。週の表の人数に要るので確かめる（行を開いて入れる）', $l['role'], $l['role_conflict']);
+        }
+        if (($l['days_from'] ?? '') === 'シフト表') {
+            $un = array_values(array_filter($shift['unreported'] ?? [], fn($d) => $d >= $l['start'] && $d <= $l['end']));
+            if ($un !== []) {
+                $soft[] = '実施報告が無い日がある（' . implode('・', array_map(fn($d) => date('n/j', strtotime($d)), $un)) . '。シフト表に名前があるだけでは出た証拠にならない。LINE で出勤を確かめる）';
+            } else {
+                $l['days_from'] = 'シフト表・実施報告';
+            }
+        }
         if ($l['hotel'] && $l['area'] === '関信越' && $l['hotels'] === [] && $l['own_hotel'] > 0) {
             $hard[] = sprintf('ホテルの名前と料金がまだ（%d泊・申請 %s円。領収書を見て入れる）', $l['nights'], number_format($l['own_hotel']));
         }
@@ -676,18 +719,32 @@ final class Claims
         if ($l['hotels'] !== [] && $l['hotel'] && array_sum(array_column($l['hotels'], 'amount')) !== $l['own_hotel']) {
             $hard[] = sprintf('宿泊費が領収書の額と違う（申請 %s ／ 領収書 %s）', number_format($l['own_hotel']), number_format(array_sum(array_column($l['hotels'], 'amount'))));
         }
-        // 同じ写真が2回（フォームと LINE の両方など）。宿は同じ日・同じ額の2枚も（撮り直しの二重）
+        // 同じ写真（中身が同じファイル）は1枚として数えた。別の写真で同じ日・同じ額・同じホテルは、撮り直しの二重かもしれないので確かめる
+        foreach ($l['dup_files'] as $r) {
+            $why[] = sprintf('同じ写真が2回届いた（%s %s円。1枚として数えた）', $r['kind'], $r['amount'] === null ? '?' : number_format($r['amount']));
+        }
         $seen = [];
         foreach ($l['receipts'] as $r) {
-            $k = $r['sha'] !== '' ? 'f' . $r['sha'] : null;
-            $h = $r['kind'] === 'ホテル' && $r['amount'] !== null ? 'h' . $r['date'] . '|' . $r['amount'] : null;
-            foreach (array_filter([$k, $h]) as $key) {
-                if (isset($seen[$key]) && $seen[$key] !== $r['id']) {
-                    $soft[] = sprintf('同じ領収書が2回届いている（%s %s円。片方を消すか、別の物か確かめる）', $r['kind'], $r['amount'] === null ? '?' : number_format($r['amount']));
+            if ($r['kind'] !== 'ホテル' || $r['amount'] === null) {
+                continue;
+            }
+            $k = $r['date'] . '|' . $r['amount'];
+            foreach ($seen[$k] ?? [] as $o) {
+                if ($o['hotel'] === '' || $r['hotel'] === '' || $o['hotel'] === $r['hotel']) {
+                    $soft[] = sprintf('領収書の重複の疑い（%s %s %s円が2枚。写真を見て、同じ物なら片方を消す。別の部屋・別の人の分なら確認済みにする）', date('n/j', strtotime($r['date'])), $r['hotel'] !== '' ? $r['hotel'] : 'ホテル', number_format($r['amount']));
                     break;
                 }
-                $seen[$key] = $r['id'];
             }
+            $seen[$k][] = $r;
+        }
+        // 宿の二重：領収書は会社・パートナーが払った物なのに、本人も宿泊費を出している
+        $paidBy = array_unique(array_column(array_filter($l['receipts'], fn($r) => $r['kind'] === 'ホテル' && in_array($r['paid'], ['company', 'partner'], true)), 'paid'));
+        $selfRc = array_filter($l['receipts'], fn($r) => $r['kind'] === 'ホテル' && $r['paid'] === 'person');
+        if ($paidBy !== [] && $selfRc === [] && $l['own_hotel'] > 0) {
+            $hard[] = sprintf('二重請求の疑い：宿の領収書は%sが払った物なのに、本人も宿泊費 %s円を出している（本人が払った宿か聞く）', implode('・', array_map(fn($p) => $p === 'partner' ? 'パートナー会社' : '会社', $paidBy)), number_format($l['own_hotel']));
+        }
+        if ($l['co_hotels'] !== [] && $l['own_hotel'] > 0 && $l['nights'] > max(1, $l['days'])) {
+            $hard[] = sprintf('宿が二重かもしれない（本人の宿泊費と、会社・パートナーが払った宿の両方があり、合わせて %d泊・出た日は %d日。同じ宿なら会社の側を消す）', $l['nights'], $l['days']);
         }
         if ($l['area'] === '首都圏' && $l['source'] !== 'shiftalk') {
             $sp = self::split($l);

@@ -79,6 +79,23 @@ final class FlowTest extends DbTestCase
         $this->assertStringNotContainsString('地域が分からない', implode(' ', $l['hard']));
     }
 
+    /** 役割の出どころが食い違ったら、片方で上書きせずに確かめる（シフトークはディレクター・ネームはクローザー） */
+    public function testRoleConflictIsChecked(): void
+    {
+        Ledger::add('上田 空');
+        Importer::import('download_transportations_a.csv', $this->shiftalkCsv([['2026/12/12', 3000], ['2026/12/13', 3000]]));
+        \App\Import\LineNames::store([['day' => '2026-12-10', 'hhmm' => '10:00', 'text' => "ネームです\n\nジョーシン太田店　12〜13日\nCL：上田　空（ウエダ　ソラ）"]]);
+        FormInbox::accept(['form' => 'travel', 'response_id' => 'n1', 'email' => null, 'submitted_at' => '2026-12-14 10:00:00', 'answers' => [
+            '名前' => '上田 空', '稼働店舗' => 'その他', '店舗名（「その他」を選んだ人だけ）' => self::KAN, '稼働開始日' => '2026-12-12', '稼働終了日' => '2026-12-13',
+            '起点（自宅の最寄り駅）' => 'A駅', '終点（店の最寄り駅）' => 'B駅', '電車の片道' => '1500', 'バスの片道' => '0',
+            '電車・バス以外も使いましたか' => 'いいえ', 'ホテルに泊まりましたか' => '泊まっていない']]);
+        $l = $this->line('上田 空');
+        $this->assertSame(['ディレクター', 'シフトーク'], [$l['role'], $l['role_from']]);
+        $c = array_values(preg_grep('/^役割がシフトーク（ディレクター）とネーム（クローザー）で違う/u', $l['soft']));
+        $this->assertCount(1, $c, implode("\n", $l['soft']));
+        $this->assertTrue(Prep::office($c[0]));
+    }
+
     /** フォームが宿泊費だけなら、交通費はシフトークの分を使う（人×店×日で重ねない） */
     public function testFormWithOnlyHotelKeepsShiftalkFares(): void
     {

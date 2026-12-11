@@ -108,16 +108,19 @@ final class ShutokenTest extends DbTestCase
             FormInbox::accept(['form' => 'receipt', 'response_id' => $rid, 'email' => null, 'submitted_at' => '2026-12-10 10:00:00', 'answers' => [
                 '誰の分か（名前）' => '木村 葵', '案件先' => 'フロンチャー', '稼働店舗' => $store, '種類' => $kind, '利用した日' => $d, '金額（税込）' => $yen]]);
             $pk = (int) Db::value("SELECT id FROM form_responses WHERE response_id = ?", [$rid]);
-            file_put_contents("{$this->tmp}/files/{$rid}.png", $png);
+            // 写真は1枚ずつ中身が違う（同じ中身は同じ写真として1枚に数える）
+            $one = substr($png, 0, -12) . $chunk('tEXt', "id\0" . $rid) . substr($png, -12);
+            file_put_contents("{$this->tmp}/files/{$rid}.png", $one);
             Db::exec('INSERT INTO form_files (response_pk, question, file_id, name, mime, bytes, sha256, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                [$pk, '写真', $rid, "{$rid}.png", 'image/png', strlen($png), hash('sha256', $png), "{$rid}.png"]);
+                [$pk, '写真', $rid, "{$rid}.png", 'image/png', strlen($one), hash('sha256', $one), "{$rid}.png"]);
         }
         $this->assertSame($kimura, (int) Db::value("SELECT person_id FROM form_responses WHERE response_id = 'p1'"));
 
-        $id = Builder::build('sm', '2026-12');
+        $id = Builder::build('sm', '2026-12', '見本 事務');
         $o = Db::one('SELECT * FROM outputs WHERE id = ?', [$id]);
         $r = json_decode((string) $o['report'], true);
         $this->assertSame(0, (int) $o['blocked'], implode("\n", $r['stops']));
+        $this->assertSame('見本 事務', $r['by'], '誰が作ったかを残す');
         $this->assertStringContainsString('領収書 3枚', $r['log'], '12/20 の領収書はどの申請の期間にも入らないので貼らない');
         $this->assertStringContainsString('岡 陸 ビックカメラ立川店 12月①：領収書の写真が無い（タクシー 1,800円）', implode("\n", $r['notes']));
         $this->assertStringNotContainsString('木村 葵 ヤマダデンキTLS横浜本店 12月①：領収書の写真が無い', implode("\n", $r['notes']));

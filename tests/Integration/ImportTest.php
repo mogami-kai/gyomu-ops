@@ -191,6 +191,17 @@ PY;
         $this->assertSame(0, (int) Db::value('SELECT COUNT(*) FROM imports'));
     }
 
+    public function testBrokenExcelSaysHowToRecover(): void
+    {
+        try {
+            Importer::import('download_transportations_x.xlsx', "PK\x03\x04" . str_repeat("\0", 40) . 'こわれた');
+            $this->fail('壊れた Excel は入れない');
+        } catch (UserError $e) {
+            $this->assertStringContainsString('Excel として読めませんでした', $e->getMessage());
+        }
+        $this->assertSame(0, (int) Db::value('SELECT COUNT(*) FROM imports'));
+    }
+
     public function testUnknownFileIsRefused(): void
     {
         $this->expectException(UserError::class);

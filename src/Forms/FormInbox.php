@@ -62,7 +62,9 @@ final class FormInbox
             if ($raw !== '') {
                 // 同じ答えが別の道で届く（sync.gs と、回答のシートを書き出した物）：送った時刻と名前が同じなら同じ答え。旧フォームの行は旧フォームの行とだけ比べる
                 $like = str_starts_with($rid, 'old:') ? "response_id LIKE 'old:%'" : (self::fromSheet($rid) ? "response_id NOT LIKE 'old:%'" : "response_id LIKE 'sheet:%'");
-                $twin = Db::one("SELECT id, response_id, submitted_at, answers, email FROM form_responses WHERE form = ? AND name_key = ? AND submitted_at = ? AND response_id <> ? AND {$like} ORDER BY id LIMIT 1 FOR UPDATE", [$form, Ledger::key($raw), $when, $rid]);
+                // Excel の書き出しは秒を四捨五入し、sync.gs は切り捨てる：1秒の差は同じ時刻と見る
+                $twin = Db::one("SELECT id, response_id, submitted_at, answers, email FROM form_responses WHERE form = ? AND name_key = ? AND submitted_at BETWEEN ? AND ? AND response_id <> ? AND {$like} ORDER BY ABS(TIMESTAMPDIFF(SECOND, submitted_at, ?)), id LIMIT 1 FOR UPDATE",
+                    [$form, Ledger::key($raw), date('Y-m-d H:i:s', $at - 1), date('Y-m-d H:i:s', $at + 1), $rid, $when]);
                 if ($twin !== null && $old === null && self::fromSheet($rid)) {
                     return ['id' => (int) $twin['id'], 'created' => false, 'changed' => false, 'person_id' => null, 'reason' => 'same'];
                 }

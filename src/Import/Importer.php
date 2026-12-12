@@ -152,6 +152,8 @@ final class Importer
             file_put_contents($tmp, $bytes);
             try {
                 $sheets = XlsxSheet::read($tmp);
+            } catch (\RuntimeException|\ValueError|\ErrorException $e) {
+                throw new UserError('「' . $fileName . '」を Excel として読めませんでした（壊れているか、途中までしか届いていない可能性があります）。Excel で開いて保存し直すか、CSV で書き出して取り込んでください');
             } finally {
                 @unlink($tmp);
             }

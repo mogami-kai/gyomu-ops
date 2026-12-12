@@ -116,6 +116,14 @@ final class FormSheetTest extends DbTestCase
         $this->assertSame(3, (int) Db::value("SELECT COUNT(*) FROM form_responses WHERE form = 'travel'"));
         $this->assertSame('g-oka', Db::value("SELECT response_id FROM form_responses WHERE form = 'travel' AND raw_name = '岡 陸'"));
 
+        // Excel は秒を四捨五入し、sync.gs は切り捨てる：1秒ずれて届いても同じ答え
+        $first['交通費'][] = $this->travel('森 奏', '2026-12-08 09:15:30');
+        Importer::import('TL回収（回答） (1b).xlsx', $this->book($first));
+        FormInbox::accept(['form' => 'travel', 'response_id' => 'g-mori', 'email' => null, 'submitted_at' => '2026-12-08 09:15:29', 'answers' => json_decode((string) Db::value(
+            "SELECT answers FROM form_responses WHERE form = 'travel' AND raw_name = '森 奏' AND submitted_at = '2026-12-08 09:15:30'"), true)]);
+        $this->assertSame(1, (int) Db::value("SELECT COUNT(*) FROM form_responses WHERE form = 'travel' AND raw_name = '森 奏' AND submitted_at >= '2026-12-08'"), '1秒の差は同じ答え');
+        $first['交通費'] = array_slice($first['交通費'], 0, -1);
+
         // 上田の答えは sync.gs で届いていなかった。上田が編集し、その編集が sync.gs で先に届く（一時は2件）→ 次にシートを入れれば1件にまとまる
         $a = json_decode((string) Db::value("SELECT answers FROM form_responses WHERE form = 'travel' AND raw_name = '上田 空'"), true);
         FormInbox::accept(['form' => 'travel', 'response_id' => 'g-ueda', 'email' => null, 'submitted_at' => '2026-12-09 07:00:00', 'answers' => ['電車の合計' => '4800'] + $a]);

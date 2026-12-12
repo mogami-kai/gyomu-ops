@@ -78,9 +78,9 @@ final class Prep
             }
             $r = P::confirmMany($items);
             if ($r['done'] === []) {
-                return ['ok' => false, 'msg' => '承認できる行がありません（不備・未提出の行は編集から）'];
+                return ['ok' => false, 'msg' => '一括で承認できる行がありません（不備・確認事項・未提出の行は、行を開いて承認）'];
             }
-            return ['ok' => true, 'msg' => count($r['done']) . '件を承認しました' . ($r['skip'] > 0 ? '（' . $r['skip'] . '件は対象外）' : ''),
+            return ['ok' => true, 'msg' => count($r['done']) . '件を承認しました' . ($r['skip'] > 0 ? '（' . $r['skip'] . '件は不備・確認事項があるため対象外。行を開いて承認）' : ''),
                 'undo' => ['undo' => '1', 'list' => implode(',', array_map(fn($d) => $d['p'] . '|' . $d['id'], $r['done']))]];
         });
     }

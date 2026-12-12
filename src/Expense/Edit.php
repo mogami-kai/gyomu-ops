@@ -192,7 +192,7 @@ final class Edit
         $m = $l['mark'];
         if (($m['state'] ?? '') !== 'done') {
             Db::exec(
-                "INSERT INTO expense_marks (person_id, store, week_key, state, over_reason) VALUES (?, ?, ?, 'done', '') ON DUPLICATE KEY UPDATE state = 'done', over_reason = ''",
+                "INSERT INTO expense_marks (person_id, store, week_key, state, over_reason) VALUES (?, ?, ?, 'done', '') ON DUPLICATE KEY UPDATE state = 'done', over_reason = '', updated_at = CURRENT_TIMESTAMP",
                 [$pid, $store, $p]
             );
             ChangeLog::add($pid, $store, $p, '承認', $m === null ? '承認前' : '差し戻し', '承認済');

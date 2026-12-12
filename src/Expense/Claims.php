@@ -129,6 +129,12 @@ final class Claims
             $l['week'] = $wk;
             $l['period'] = $period;
             $l['mark'] = $l['person_id'] !== null ? ($marks[$l['person_id'] . '|' . Store::key($l['store'])] ?? null) : null;
+            // 承認のあとに本人が出し直した：承認を外し、中身を見直してもらう
+            $l['resubmitted'] = null;
+            if (($l['mark']['state'] ?? '') === 'done' && ($l['form']['updated_at'] ?? '') > (string) $l['mark']['updated_at']) {
+                $l['resubmitted'] = (string) $l['form']['updated_at'];
+                $l['mark']['state'] = '';
+            }
             $all = $l['person_id'] !== null ? ($hotels[$l['person_id'] . '|' . Store::key($l['store'])] ?? []) : [];
             // 払った人：person＝本人の立替（本人に払う）、company＝会社、partner＝パートナー会社（どちらも本人には払わない。先方へは出す）
             $l['hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] === 'person'));
@@ -323,7 +329,7 @@ final class Claims
             }
             $pid = $r['person_id'] === null ? null : (int) $r['person_id'];
             $out[] = ['response_id' => $r['response_id'], 'submitted_at' => $r['submitted_at'], 'person_id' => $pid, 'name' => $r['pname'] ?? $r['raw_name'],
-                'who' => self::who($pid, $r['raw_name']), 'store' => F::storeOf($a), 'start' => $start, 'end' => F::date($a['稼働終了日'] ?? '') ?? $start, 'a' => $a];
+                'who' => self::who($pid, $r['raw_name']), 'store' => F::storeOf($a), 'start' => $start, 'end' => F::date($a['稼働終了日'] ?? '') ?? $start, 'a' => $a, 'updated_at' => (string) $r['updated_at']];
         }
         return $out;
     }
@@ -899,6 +905,9 @@ final class Claims
                 $tags[] = 'short';
                 $soft[] = sprintf('%d日分不足（総合シフトでは %d日、申請は %d日。足りない日を本人に確かめる）', count($in) - $l['days'], count($in), $l['days']);
             }
+        }
+        if (!empty($l['resubmitted'])) {
+            $soft[] = '承認のあとに出し直しがあった（' . date('n/j H:i', strtotime($l['resubmitted'])) . '。中身を見て、もう一度承認する）';
         }
         if ($l['mark'] !== null && $l['mark']['state'] === 'done') {
             foreach ($soft as $x) {

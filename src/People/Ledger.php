@@ -142,7 +142,7 @@ final class Ledger
             return $cur === $personId;
         }
         Db::exec('INSERT INTO person_emails (email, person_id, source) VALUES (?, ?, ?)', [$email, $personId, $source]);
-        Db::exec('UPDATE form_responses SET person_id = ? WHERE email = ? AND person_id IS NULL', [$personId, $email]);
+        Db::exec('UPDATE form_responses SET person_id = ?, updated_at = updated_at WHERE email = ? AND person_id IS NULL', [$personId, $email]);
         return true;
     }
 
@@ -185,9 +185,9 @@ final class Ledger
             ), 'email');
             foreach ($mails as $m) {
                 Db::exec('DELETE FROM person_emails WHERE email = ? AND person_id = ?', [$m, $pid]);
-                Db::exec('UPDATE form_responses SET person_id = NULL WHERE email = ? AND person_id = ?', [$m, $pid]);
+                Db::exec('UPDATE form_responses SET person_id = NULL, updated_at = updated_at WHERE email = ? AND person_id = ?', [$m, $pid]);
             }
-            Db::exec('UPDATE form_responses SET person_id = NULL WHERE name_key = ? AND person_id = ?', [$k, $pid]);
+            Db::exec('UPDATE form_responses SET person_id = NULL, updated_at = updated_at WHERE name_key = ? AND person_id = ?', [$k, $pid]);
             foreach (['shift_entries', 'shiftalk_rows'] as $t) {
                 Db::exec("UPDATE {$t} SET person_id = NULL WHERE name_key = ? AND person_id = ?", [$k, $pid]);
             }
@@ -217,7 +217,7 @@ final class Ledger
         foreach (['shift_entries', 'shiftalk_rows'] as $t) {
             Db::exec("UPDATE {$t} SET person_id = ? WHERE name_key = ? AND person_id IS NULL", [$personId, $nameKey]);
         }
-        Db::exec('UPDATE form_responses SET person_id = ? WHERE name_key = ? AND person_id IS NULL', [$personId, $nameKey]);
+        Db::exec('UPDATE form_responses SET person_id = ?, updated_at = updated_at WHERE name_key = ? AND person_id IS NULL', [$personId, $nameKey]);
         foreach (Db::all('SELECT DISTINCT code FROM shiftalk_rows WHERE name_key = ? AND code <> ""', [$nameKey]) as $r) {
             self::linkCode($personId, (string) $r['code'], $nameKey);
         }

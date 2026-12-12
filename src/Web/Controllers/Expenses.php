@@ -95,7 +95,7 @@ final class Expenses
             'submitted_at' => date('Y-m-d H:i:s'), 'answers' => ['誰の分か（名前）' => $name, '案件先' => 'フロンチャー', '稼働店舗' => $store, '種類' => $kind, '利用した日' => $date,
                 '金額（税込）' => (string) $amount, '取得元' => 'LINE'],
             'files' => [['file_id' => $sha, 'name' => 'LINE領収書_' . $date . '.' . $ext, 'mime' => $mime, 'data' => base64_encode($bytes), 'question' => '領収書の写真']]]);
-        Db::exec('UPDATE form_responses SET person_id = ? WHERE id = ?', [$pid, $res['id']]);
+        Db::exec('UPDATE form_responses SET person_id = ?, updated_at = updated_at WHERE id = ?', [$pid, $res['id']]);
         ChangeLog::add($pid, $store, $p, '領収書', '', sprintf('LINE 受領分 %s %s円（%s）を追加', $kind, number_format($amount), $date));
         if ($js) {
             return sprintf('領収書（%s %s円）を追加しました', $kind, number_format($amount));

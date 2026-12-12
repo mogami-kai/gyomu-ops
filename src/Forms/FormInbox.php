@@ -73,7 +73,7 @@ final class FormInbox
                 }
                 if ($twin !== null && $old === null) {
                     // シートから先に入れた答えに sync.gs の ID を付け、写真をここへ足していく
-                    Db::exec('UPDATE form_responses SET response_id = ? WHERE id = ?', [$rid, $twin['id']]);
+                    Db::exec('UPDATE form_responses SET response_id = ?, updated_at = updated_at WHERE id = ?', [$rid, $twin['id']]);
                     $old = $twin;
                 } elseif ($twin !== null && !self::fromSheet($rid)) {
                     // 編集した答えがシートから先に入っていた：sync.gs の方へまとめる
@@ -107,8 +107,10 @@ final class FormInbox
                 );
             } else {
                 $id = (int) $old['id'];
+                // 更新の時刻は答えが変わったときだけ進める（承認のあとの出し直しを見分ける）
                 Db::exec(
-                    'UPDATE form_responses SET email = ?, raw_name = ?, name_key = ?, submitted_at = ?, answers = ?, person_id = ? WHERE id = ?',
+                    'UPDATE form_responses SET email = ?, raw_name = ?, name_key = ?, submitted_at = ?, answers = ?, person_id = ?'
+                    . (json_decode((string) $old['answers'], true) == $answers ? ', updated_at = updated_at' : '') . ' WHERE id = ?',
                     [$email, mb_substr($raw, 0, 100), Ledger::key($raw), $when, $json, $r['person_id'], $id]
                 );
             }

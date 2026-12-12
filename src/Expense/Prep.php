@@ -16,7 +16,7 @@ final class Prep
     public const WORD = ['ng' => '不備', 'chk' => '承認推奨', 'ok' => '承認済', 'done' => '提出済', 'unsub' => '未提出'];
 
     /** 本人には送らない（事務の側でやる）確認事項 */
-    private const OFFICE = ['名前「', 'ホテルの名前と料金がまだ', '会社が', '店舗「', '首都圏の宿泊有りは1往復', '領収書の重複の疑い', '宿が二重', '有料道路・駐車場・車', '出勤した日数が分からない', '役割が分からない', '役割がシフトーク', '特急と有料道路の内訳', '実施報告が無い日', '移動時間がまだ'];
+    private const OFFICE = ['承認のあとに出し直し', '名前「', 'ホテルの名前と料金がまだ', '会社が', '店舗「', '首都圏の宿泊有りは1往復', '領収書の重複の疑い', '宿が二重', '有料道路・駐車場・車', '出勤した日数が分からない', '役割が分からない', '役割がシフトーク', '特急と有料道路の内訳', '実施報告が無い日', '移動時間がまだ'];
 
     /** 一覧の短い言い方 → 催促文での言い方 */
     private const ASK = [
@@ -135,12 +135,13 @@ final class Prep
                 }
                 unset($ids[$id]);
                 $m = $l['mark'];
-                if ($l['person_id'] === null || $l['hard'] !== [] || ($m['state'] ?? '') === 'done') {
+                // 確認事項のある行は、中身を見てから行ごとに承認する（一括で通すと確認事項が消える）
+                if ($l['person_id'] === null || $l['hard'] !== [] || $l['soft'] !== [] || ($m['state'] ?? '') === 'done') {
                     $skip++;
                     continue;
                 }
                 if ($m !== null) {
-                    Db::exec("UPDATE expense_marks SET state = 'done', over_reason = ? WHERE id = ?", [self::BULK, (int) $m['id']]);
+                    Db::exec("UPDATE expense_marks SET state = 'done', over_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [self::BULK, (int) $m['id']]);
                 } else {
                     Db::exec("INSERT INTO expense_marks (person_id, store, week_key, state, over_reason) VALUES (?, ?, ?, 'done', ?)", [(int) $l['person_id'], $l['store'], $p, self::BULK]);
                 }

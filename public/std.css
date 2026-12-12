@@ -792,3 +792,9 @@ body.std.dropping::after{content:'ドロップして取込';position:fixed;inset
   .std .sites{grid-template-columns:1fr}
   .std .site li{padding:6px 0}
 }
+
+/* 12/12 本人「タブのレイヤーがバグっている」：上の帯（☰ のメニュー・名前のメニュー）を表の固定の見出しより上に重ねる。枠（19〜）・知らせ（40）よりは下 */
+.std>.top{position:relative;z-index:18}
+@media (max-width:760px){
+  .std .nav{top:100%}
+}

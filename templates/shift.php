@@ -1,25 +1,18 @@
-<?php use App\Import\LineNames; use App\Web\Controllers\Shift;
+<?php use App\Web\Controllers\Shift;
 $first = $ym . '-01';
 $prev = date('Y-m', strtotime($first . ' -1 month'));
 $next = date('Y-m', strtotime($first . ' +1 month'));
-$u = fn(string $m, ?string $c): string => '/shift?' . http_build_query(array_filter(['m' => $m, 'c' => $c]));
+$u = fn(string $m): string => '/shift?m=' . $m;
 $sites = array_sum(array_map(fn($w) => count($w['sites']), $weeks)); ?>
-<h1>シフト <small>フロンチャー・ネクセルのネーム</small></h1>
+<h1>シフト <small>フロンチャーのネーム</small></h1>
 
 <div class="mnav">
-  <a class="btn" href="<?= h($u($prev, $client)) ?>" aria-label="前の月">‹</a>
+  <a class="btn" href="<?= h($u($prev)) ?>" aria-label="前の月">‹</a>
   <b><?= (int) substr($ym, 0, 4) ?>年<?= (int) substr($ym, 5, 2) ?>月</b>
-  <a class="btn" href="<?= h($u($next, $client)) ?>" aria-label="次の月">›</a>
-  <?php if ($ym !== date('Y-m')): ?><a href="<?= h($u(date('Y-m'), $client)) ?>">今月</a><?php endif; ?>
+  <a class="btn" href="<?= h($u($next)) ?>" aria-label="次の月">›</a>
+  <?php if ($ym !== date('Y-m')): ?><a href="<?= h($u(date('Y-m'))) ?>">今月</a><?php endif; ?>
   <span class="sub">最新のネーム <?= $latest ? h(date('n/j G:i', strtotime($latest))) : 'なし' ?></span>
 </div>
-
-<nav class="tabs" aria-label="取引先">
-  <a href="<?= h($u($ym, null)) ?>"<?= $client === null ? ' class="on" aria-current="page"' : '' ?>>すべて</a>
-<?php foreach (LineNames::CLIENTS as $k => $v): ?>
-  <a href="<?= h($u($ym, $k)) ?>"<?= $client === $k ? ' class="on" aria-current="page"' : '' ?>><?= h($v) ?></a>
-<?php endforeach; ?>
-</nav>
 
 <?php if ($weeks === []): ?>
   <div class="empty"><?= (int) substr($ym, 5, 2) ?>月のネームはありません。</div>
@@ -34,7 +27,6 @@ $sites = array_sum(array_map(fn($w) => count($w['sites']), $weeks)); ?>
       <header>
         <b><?= $s['store'] === '' ? '店舗未定' : h($s['store']) ?></b>
         <span class="sd"><?= h(Shift::days($s['dates'])) ?></span>
-        <?php if ($client === null): ?><span class="cl <?= h($s['client']) ?>"><?= h(LineNames::CLIENTS[$s['client']]) ?></span><?php endif; ?>
       </header>
       <ul>
       <?php foreach ($s['people'] as $p): ?>

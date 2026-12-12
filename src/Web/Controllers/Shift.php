@@ -9,7 +9,7 @@ use App\Import\LineNames;
 use App\Web\Http;
 use App\Web\View;
 
-/** シフト：フロンチャーとネクセルのグループのネームを、月ごとに 週 → 現場（店・日）→ 人 で並べる。ネームが届くたびに変わる */
+/** シフト：フロンチャーのグループのネームを、月ごとに 週 → 現場（店・日）→ 人 で並べる。ネームが届くたびに変わる（12/12 本人「シフトはフロンチャーのみで良い」） */
 final class Shift
 {
     private const ROLES = ['DL' => 0, 'CL' => 1, 'GL' => 2, 'CH' => 3, '' => 4];
@@ -19,11 +19,9 @@ final class Shift
         LineNames::enroll();
         $m = (string) Http::query('m');
         $ym = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : date('Y-m');
-        $c = (string) Http::query('c');
-        $client = isset(LineNames::CLIENTS[$c]) ? $c : null;
         View::page('シフト', 'shift', [
-            'ym' => $ym, 'client' => $client, 'weeks' => self::month($ym, $client), 'today' => date('Y-m-d'),
-            'latest' => LineNames::latest(),
+            'ym' => $ym, 'weeks' => self::month($ym, 'frontier'), 'today' => date('Y-m-d'),
+            'latest' => LineNames::latest('frontier'),
         ], 'shift');
     }
 

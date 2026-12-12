@@ -25,14 +25,13 @@ foreach ($d['entries'] as $e) {
 }
 $ORD = ['unsub' => 0, 'ng' => 1, 'chk' => 2, 'ok' => 3, 'done' => 4];
 usort($rows, fn($a, $b) => [$a['e']['period'], $ORD[$a['st']], $a['e']['name']] <=> [$b['e']['period'], $ORD[$b['st']], $b['e']['name']]);
-$stores = array_values(array_unique(array_map(fn($r) => (string) $r['e']['store'], $rows)));
-sort($stores);
 $weekOf = array_column($d['weeks'], null, 'period');
 $stopOf = [];
 foreach ($out as $f) {
     $stopOf[$f['key']] = count(array_filter($rows, fn($r) => in_array($r['st'], ['ng', 'unsub'], true) && in_array($f['key'], explode(' ', $filesOf($r['e'])), true)));
 }
 $todo = count(array_filter($out, fn($f) => in_array($f['st'], ['can', 'redo', 'made'], true)));
+$fh = static fn(string $w, string $k): string => '<button type="button" class="fh" data-k="' . $k . '" aria-haspopup="dialog" aria-expanded="false" title="' . $w . 'で並べ替え・絞り込み">' . $w . '<svg class="fi" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 2h9L7 6.3V10l-2 1V6.3z"/></svg></button>';
 $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タクシー', 'express' => '特急等', 'nights' => '泊数', 'hotel_amt' => '宿泊費'];
 ?>
 <div id="pg">
@@ -45,13 +44,13 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
     </div>
     <div class="fbox">
       <input id="q" type="search" placeholder="氏名で検索" aria-label="氏名で検索">
-      <select id="fWeek" aria-label="週"><option value="">全週</option><?php foreach ($d['weeks'] as $w): ?><option value="<?= h($w['period']) ?>"><?= h($w['label']) ?></option><?php endforeach; ?></select>
-      <select id="fStore" aria-label="店舗"><option value="">全店舗</option><?php foreach ($stores as $s): ?><option><?= h($s) ?></option><?php endforeach; ?></select>
     </div>
+    <button type="button" class="fclr" id="fclr" hidden>絞り込みを解除</button>
     <button type="button" class="sbtn obtn" data-tpl="t-out" aria-label="出力（3ファイル）">出力<?= $todo ? '<span class="cnt">' . $todo . '</span>' : '' ?></button>
   </div>
   <div class="sheet">
-  <div class="lh l"><span class="c-sel"><?php if ($can): ?><input type="checkbox" id="pickAll" aria-label="表示中の承認推奨をすべて選択"><?php endif; ?></span><span class="c-name">氏名</span><span>店舗</span><span>期間</span><?php foreach ($F as $w): ?><span class="num"><?= $w ?></span><?php endforeach; ?><span class="num">合計</span><span>状況</span><span></span></div>
+  <div class="lhw" id="lhw"><div class="lh l"><span class="c-sel"><?php if ($can): ?><input type="checkbox" id="pickAll" aria-label="表示中の承認推奨をすべて選択"><?php endif; ?></span><span class="c-name"><?= $fh('氏名', 'text') ?></span><span><?= $fh('店舗', 'store') ?></span><span><?= $fh('期間', 'week') ?></span><?php foreach ($F as $w): ?><span class="num"><?= $fh($w, 'num') ?></span><?php endforeach; ?><span class="num"><?= $fh('合計', 'num') ?></span><span><?= $fh('状況', 'st') ?></span><span></span></div></div>
+  <div class="sbody" id="sbody">
   <div class="list" id="list">
   <?php $wk = null; foreach ($rows as $r): $e = $r['e']; $l = $e['line'];
     if ($wk !== $e['period']): $wk = $e['period']; $w = $weekOf[$wk] ?? null; ?>
@@ -60,7 +59,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
     $tab = in_array($r['st'], ['ok', 'done'], true) ? 'done' : 'open';
     $pick = $can && $r['st'] === 'chk' && $e['pid'] !== null;
     [$pc, $pw] = $PILL[$r['st']]; ?>
-    <div class="row l" id="<?= h($e['id']) ?>" data-id="<?= h($e['id']) ?>" data-p="<?= h($e['period']) ?>" data-st="<?= $r['st'] ?>" data-tab="<?= $tab ?>" data-week="<?= h($e['period']) ?>" data-store="<?= h($e['store']) ?>" data-q="<?= h(mb_strtolower($e['name'])) ?>" data-files="<?= h($filesOf($e)) ?>"<?= $e['pid'] === null ? ' data-nopid="1"' : '' ?>>
+    <div class="row l" id="<?= h($e['id']) ?>" data-id="<?= h($e['id']) ?>" data-p="<?= h($e['period']) ?>" data-st="<?= $r['st'] ?>" data-tab="<?= $tab ?>" data-week="<?= h($e['period']) ?>" data-store="<?= h($e['store']) ?>" data-area="<?= h($e['area']) ?>" data-q="<?= h(mb_strtolower($e['name'])) ?>" data-files="<?= h($filesOf($e)) ?>"<?= $e['pid'] === null ? ' data-nopid="1"' : '' ?>>
       <label class="c-sel"><?php if ($pick): ?><input type="checkbox" class="pick" aria-label="<?= h($e['name']) ?>を選択" data-ok="<?= h($e['period'] . '|' . $e['id']) ?>"><?php endif; ?></label>
       <span class="c-name" title="<?= h($e['name']) ?>"><?= h($e['name']) ?></span>
       <span class="c-store" title="<?= h($e['store']) ?>"><?= h($e['store']) ?></span>
@@ -73,6 +72,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
       <span class="c-op"><?php if ($can): ?><button type="button" class="lk" data-edit="<?= h($e['id']) ?>">編集</button><?php if ($tab === 'done' && $r['st'] === 'ok'): ?><button type="button" class="lk" data-undo="<?= h($e['period'] . '|' . $e['id']) ?>">取消</button><?php endif; ?><?php endif; ?></span>
     </div>
   <?php endforeach; ?>
+  </div>
   </div>
   </div>
   <?php if ($d['later'] !== null): ?><p class="gnote"><?= h($d['later']['label']) ?>（<?= h($md($d['later']['from'])) ?>〜）以降は、実績の取込後に表示されます。</p><?php endif; ?>

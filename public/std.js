@@ -60,9 +60,171 @@
   };
 
   if ($('#prep')) {
-    const F = { tab: 'open', q: '', week: '', store: '' };
+    const F = { tab: 'open', q: '', cf: new Map(), sort: null };
     const rows = () => $$('#list .row');
-    const inScope = (r) => (!F.week || r.dataset.week === F.week) && (!F.store || r.dataset.store === F.store) && (!F.q || r.dataset.q.includes(F.q));
+    const mob = window.matchMedia('(max-width: 760px)');
+    const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+    // 列の見出し：表計算のように、押すと並べ替えと値の絞り込み（店舗は地域 → 店）
+    const ST_ORD = ['未提出', '不備', '承認推奨', '承認済', '提出済'];
+    const AREA_ORD = ['関信越', '首都圏'];
+    const heads = () => $$('#lhw .lh > span');
+    const kindOf = (i) => $('.fh', heads()[i] || document.createElement('i'))?.dataset.k;
+    const val = (r, i) => {
+      const k = kindOf(i);
+      if (k === 'store') return r.dataset.store;
+      if (k === 'week') return r.dataset.week;
+      const c = r.children[i];
+      return c ? (c.dataset.shown ?? c.textContent).trim() : '';
+    };
+    const weekLabel = (w) => $(`#list .gh[data-week="${CSS.escape(w)}"] b`)?.textContent || w;
+    const numOf = (v) => (v === '' ? null : Number(v.replace(/[^0-9.-]/g, '')));
+    const cmp = (i, a, b) => {
+      const k = kindOf(i);
+      if (k === 'num') { const x = numOf(a); const y = numOf(b); return x === null ? (y === null ? 0 : 1) : y === null ? -1 : x - y; }
+      if (k === 'st') return ST_ORD.indexOf(a) - ST_ORD.indexOf(b);
+      if (k === 'week') return a < b ? -1 : a > b ? 1 : 0;
+      return a.localeCompare(b, 'ja');
+    };
+    const passCols = (r, skip) => { for (const [i, set] of F.cf) if (i !== skip && !set.has(val(r, i))) return false; return true; };
+    const inScope = (r) => (!F.q || r.dataset.q.includes(F.q)) && passCols(r, -1);
+    // 並べ替えは週の中で。外すと元の順に戻す
+    const applySort = () => {
+      const list = $('#list');
+      if (!list) return;
+      rows().forEach((r, n) => { if (r.dataset.o === undefined) r.dataset.o = n; });
+      const dir = F.sort?.dir === 'desc' ? -1 : 1;
+      for (const g of $$('.gh', list)) {
+        const rs = rows().filter((r) => r.dataset.week === g.dataset.week);
+        const by = (a, b) => {
+          if (!F.sort) return 0;
+          const x = val(a, F.sort.i); const y = val(b, F.sort.i);
+          if ((x === '') !== (y === '')) return x === '' ? 1 : -1;
+          return cmp(F.sort.i, x, y) * dir;
+        };
+        rs.sort((a, b) => by(a, b) || a.dataset.o - b.dataset.o);
+        g.after(...rs);
+      }
+      const ed = $('#list .ed');
+      if (ed) document.getElementById(ed.dataset.for)?.after(ed);
+    };
+
+    let pop = null;
+    const closePop = (focus = false) => {
+      if (!pop) return;
+      const { el, bd, btn } = pop;
+      pop = null;
+      el.remove(); bd?.remove();
+      btn.setAttribute('aria-expanded', 'false');
+      if (focus && document.contains(btn)) btn.focus({ preventScroll: true });
+    };
+    const openPop = (btn) => {
+      closePop();
+      const i = heads().indexOf(btn.parentElement);
+      const k = btn.dataset.k;
+      const name = btn.textContent.trim();
+      const base = rows().filter((r) => r.dataset.tab === F.tab && (!F.q || r.dataset.q.includes(F.q)) && passCols(r, i));
+      const cnt = new Map();
+      for (const r of base) { const v = val(r, i); cnt.set(v, (cnt.get(v) || 0) + 1); }
+      const cur = F.cf.get(i);
+      const vals = [...cnt.keys()].sort((a, b) => cmp(i, a, b));
+      const label = (v) => (k === 'week' ? weekLabel(v) : v === '' ? '（空白）' : v);
+      const item = (v) => `<label class="fp-it"><input type="checkbox" value="${esc(v)}"${!cur || cur.has(v) ? ' checked' : ''}><span class="fp-v">${esc(label(v))}</span><span class="fp-n">${cnt.get(v)}</span></label>`;
+      let list = vals.map(item).join('');
+      if (k === 'store') {
+        const areaOf = new Map(base.map((r) => [r.dataset.store, r.dataset.area || '']));
+        const grp = new Map();
+        for (const v of vals) { const a = areaOf.get(v); if (!grp.has(a)) grp.set(a, []); grp.get(a).push(v); }
+        const ord = [...grp.keys()].sort((a, b) => ((AREA_ORD.indexOf(a) + 1) || 9) - ((AREA_ORD.indexOf(b) + 1) || 9) || a.localeCompare(b, 'ja'));
+        list = ord.map((a) => `<div class="fp-grp"><div class="fp-gh"><label><input type="checkbox" data-g><span class="fp-v">${esc(a || '地域不明')}</span><span class="fp-n">${grp.get(a).length}店舗</span></label><button type="button" class="fp-tg" aria-expanded="true" aria-label="${esc(a || '地域不明')}の店舗を閉じる"></button></div><div class="fp-gl">${grp.get(a).map(item).join('')}</div></div>`).join('');
+      }
+      const now = F.sort?.i === i ? F.sort.dir : '';
+      const [sa, sd] = k === 'num' ? ['小さい順', '大きい順'] : k === 'week' ? ['古い順', '新しい順'] : ['昇順', '降順'];
+      const el = document.createElement('div');
+      el.className = 'fpop';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', `${name}の並べ替えと絞り込み`);
+      el.innerHTML = `<div class="fp-h"><b>${esc(name)}</b><button type="button" class="fp-x" data-fcancel aria-label="閉じる">×</button></div>`
+        + `<div class="fp-sort"><button type="button" data-sort="asc" aria-pressed="${now === 'asc'}">${sa}</button><button type="button" data-sort="desc" aria-pressed="${now === 'desc'}">${sd}</button></div>`
+        + `<div class="fp-sub">値で絞り込み</div>${vals.length > 8 ? '<input type="search" class="fp-q" placeholder="検索" aria-label="値を検索">' : ''}`
+        + '<div class="fp-tools"><button type="button" class="lk" data-fall>すべて選択</button><button type="button" class="lk" data-fnone>クリア</button><span class="fp-c"></span></div>'
+        + `<div class="fp-list">${list || '<p class="fp-0">表示する値がありません</p>'}</div>`
+        + '<div class="fp-b"><button type="button" class="sbtn" data-fcancel>キャンセル</button><button type="button" class="sbtn pri" data-fok>OK</button></div>';
+      const sync = () => {
+        for (const g of $$('.fp-grp', el)) {
+          const cs = $$('.fp-gl input', g);
+          const n = cs.filter((c) => c.checked).length;
+          const gc = $('[data-g]', g);
+          gc.checked = n === cs.length; gc.indeterminate = n > 0 && n < cs.length;
+        }
+        const all = $$('.fp-it input', el);
+        const n = all.filter((c) => c.checked).length;
+        $('.fp-c', el).textContent = `${n} / ${all.length}`;
+        $('[data-fok]', el).disabled = all.length > 0 && n === 0;
+      };
+      const shown = () => $$('.fp-it', el).filter((l) => !l.hidden).map((l) => $('input', l));
+      el.addEventListener('change', (e) => {
+        const g = e.target.closest('[data-g]');
+        if (g) for (const c of $$('.fp-gl input', g.closest('.fp-grp'))) if (!c.closest('.fp-it').hidden) c.checked = g.checked;
+        sync();
+      });
+      el.addEventListener('input', (e) => {
+        if (!e.target.classList.contains('fp-q')) return;
+        const w = e.target.value.trim().toLowerCase();
+        for (const l of $$('.fp-it', el)) l.hidden = w !== '' && !$('.fp-v', l).textContent.toLowerCase().includes(w);
+        for (const g of $$('.fp-grp', el)) g.hidden = $$('.fp-it', g).every((l) => l.hidden);
+      });
+      el.addEventListener('click', (e) => {
+        const t = e.target;
+        let b;
+        if ((b = t.closest('[data-sort]'))) {
+          F.sort = now === b.dataset.sort ? null : { i, dir: b.dataset.sort };
+          closePop(true); applySort(); render();
+          return;
+        }
+        if (t.closest('[data-fall]')) { for (const c of shown()) c.checked = true; sync(); return; }
+        if (t.closest('[data-fnone]')) { for (const c of shown()) c.checked = false; sync(); return; }
+        if ((b = t.closest('.fp-tg'))) {
+          const g = b.closest('.fp-grp');
+          const open = g.classList.toggle('shut') === false;
+          b.setAttribute('aria-expanded', String(open));
+          b.setAttribute('aria-label', `${$('.fp-gh .fp-v', g).textContent}の店舗を${open ? '閉じる' : '開く'}`);
+          return;
+        }
+        if (t.closest('[data-fcancel]')) { closePop(true); return; }
+        if (t.closest('[data-fok]')) {
+          const every = new Set(rows().map((r) => val(r, i)));
+          const set = new Set([...every].filter((v) => !cnt.has(v) && (!cur || cur.has(v))));
+          for (const c of $$('.fp-it input', el)) if (c.checked) set.add(c.value);
+          if ([...every].every((v) => set.has(v))) F.cf.delete(i); else F.cf.set(i, set);
+          F.file = '';
+          closeEdit(); closePop(true); render();
+        }
+      });
+      let bd = null;
+      if (mob.matches) { bd = Object.assign(document.createElement('div'), { className: 'fpbd' }); document.body.append(bd); }
+      document.body.append(el);
+      const place = () => {
+        if (mob.matches) { el.style.left = ''; el.style.top = ''; return; }
+        const r = btn.getBoundingClientRect();
+        el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - el.offsetWidth - 8))}px`;
+        el.style.top = `${Math.max(8, Math.min(r.bottom + 4, window.innerHeight - el.offsetHeight - 8))}px`;
+      };
+      pop = { el, bd, btn, place };
+      btn.setAttribute('aria-expanded', 'true');
+      sync(); place();
+      ($('.fp-q', el) || $('[data-sort]', el)).focus({ preventScroll: true });
+    };
+    // 見出しは画面の上に残る。横に動かすと見出しと表が一緒に動く
+    document.addEventListener('scroll', (e) => {
+      const t = e.target;
+      if (t.id === 'sbody' || t.id === 'lhw') {
+        const o = document.getElementById(t.id === 'sbody' ? 'lhw' : 'sbody');
+        if (o && Math.abs(o.scrollLeft - t.scrollLeft) > 0.5) o.scrollLeft = t.scrollLeft;
+      }
+      if (pop && !mob.matches && !(t.closest && t.closest('.fpop'))) pop.place();
+    }, true);
+    window.addEventListener('resize', () => pop?.place());
     const fileHit = (r) => F.file && ['ng', 'unsub'].includes(r.dataset.st) && r.dataset.files.split(' ').includes(F.file);
 
     const bar = () => {
@@ -75,6 +237,7 @@
       if (pa) { pa.checked = all.length > 0 && all.every((c) => c.checked); pa.disabled = all.length === 0; }
     };
     const render = () => {
+      if (F.sort) applySort();
       for (const b of $$('button[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === F.tab));
       $('#prep').dataset.tab = F.tab;
       const k = { open: 0, done: 0 };
@@ -89,11 +252,13 @@
       }
       for (const g of $$('#list .gh')) g.hidden = !rows().some((r) => !r.hidden && r.dataset.week === g.dataset.week);
       for (const x of $$('[data-cnt]')) x.textContent = k[x.dataset.cnt] || '';
-      $('#q').value = F.q; $('#fWeek').value = F.week; $('#fStore').value = F.store;
+      $('#q').value = F.q;
+      heads().forEach((h, i) => { const b = $('.fh', h); if (b) { b.classList.toggle('on', F.cf.has(i)); b.dataset.sort = F.sort?.i === i ? F.sort.dir : ''; } });
+      $('#fclr').hidden = F.cf.size === 0 && !F.sort;
       const empty = $('#empty');
       empty.hidden = n > 0;
-      empty.textContent = rows().length === 0 ? '当月の申請はありません。' : F.file ? '該当する行はありません。' : (F.tab === 'open' ? '承認前の行はありません。' : '承認済の行はありません。');
-      $('.lh.l').hidden = n === 0;
+      empty.textContent = rows().length === 0 ? '当月の申請はありません。' : F.file || F.cf.size || F.q ? '該当する行はありません。' : (F.tab === 'open' ? '承認前の行はありません。' : '承認済の行はありません。');
+      $('#lhw').hidden = rows().length === 0;
       bar();
     };
 
@@ -103,11 +268,12 @@
       const pg = doc.getElementById('pg');
       if (!pg) { location.reload(); return; }
       const y = window.scrollY;
-      const x = $('.sheet')?.scrollLeft || 0;
+      const x = $('#sbody')?.scrollLeft || 0;
+      closePop();
       $('#pg').replaceWith(pg);
       render();
       window.scrollTo(0, y);
-      if ($('.sheet')) $('.sheet').scrollLeft = x;
+      if ($('#sbody')) $('#sbody').scrollLeft = x;
     });
     const done = (res) => {
       if (!res.ok) { toast(res.msg, false); return Promise.resolve(false); }
@@ -209,13 +375,12 @@
     });
     document.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.id === 'fWeek') { F.week = t.value; F.file = ''; render(); }
-      if (t.id === 'fStore') { F.store = t.value; F.file = ''; render(); }
       if (t.classList.contains('pick')) bar();
       if (t.matches('.fpick input[type=file]')) { const l = t.closest('.fpick'); l.classList.toggle('on', t.files.length > 0); l.firstChild.textContent = t.files.length ? '画像 ✓' : '画像'; }
       if (t.id === 'pickAll') { for (const c of $$('.pick')) if (!c.closest('.row').hidden) c.checked = t.checked; bar(); }
     });
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && pop) { closePop(true); return; }
       if (e.key === 'Escape' && cur) { closeDr(); return; }
       if (e.key === 'Escape' && editing) { closeEdit(); return; }
       if (e.key === 'Enter' && editing && e.target.matches('.row.editing input, .ed input:not([type=file])')) {
@@ -227,6 +392,9 @@
     document.addEventListener('click', (e) => {
       const t = e.target;
       let b;
+      if (pop && !t.closest('.fpop')) { const same = t.closest('.fh') === pop.btn; closePop(); if (same || t.closest('.fpbd')) return; }
+      if ((b = t.closest('.fh'))) { openPop(b); return; }
+      if (t.closest('#fclr')) { F.cf.clear(); F.sort = null; F.file = ''; applySort(); render(); return; }
       if ((b = t.closest('button[data-tab]'))) { F.tab = b.dataset.tab; F.file = ''; closeEdit(); render(); return; }
       if ((b = t.closest('[data-edit]'))) { if (editing === b.dataset.edit) closeEdit(); else openEdit(b.dataset.edit); return; }
       if (t.closest('[data-cancel]')) { closeEdit(); return; }

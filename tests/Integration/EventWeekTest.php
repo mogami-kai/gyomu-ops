@@ -112,4 +112,18 @@ final class EventWeekTest extends DbTestCase
         $this->assertStringContainsString('10月5週(11月1日～3日)', $o['file_name']);
         $this->assertStringContainsString('10月5週(11月1日～3日)分の関信越', Builder::message($o), 'LINE に貼る文もファイルの名前と同じ');
     }
+
+    public function testShinkansenFromShiftalkIsExpress(): void
+    {
+        Ledger::add('上田 空');
+        Importer::import('download_transportations_1.csv', "\xEF\xBB\xBF" . self::HEAD . "\r\n" . implode("\r\n", [
+            '1,2026/12/4,2026/12/3,fro011,上田 空,新幹線／特急,JR,東京,上越新幹線,高崎,片道,4000,,ディレクター,群）ジョーシン太田店',
+            '2,2026/12/4,2026/12/4,fro011,上田 空,鉄道,JR,高崎,両毛線,太田,往復,1140,,ディレクター,群）ジョーシン太田店',
+            '3,2026/12/5,2026/12/5,fro011,上田 空,鉄道,JR,高崎,両毛線,太田,往復,1140,,ディレクター,群）ジョーシン太田店',
+        ]) . "\r\n");
+        $l = Claims::week('2026-12-1')['lines'][0];
+        $this->assertSame([2280, 4000, 6280], [$l['rail'], $l['express'], $l['claim']], '新幹線は特急等（合計には入る）');
+        $this->assertSame(['express' => 4000, 'toll' => 0, 'km' => 0], Claims::split($l), 'r6 の K列（特急・再掲）に出る');
+        $this->assertSame([], preg_grep('/特急と有料道路/u', array_merge($l['hard'], $l['soft'])));
+    }
 }

@@ -484,7 +484,7 @@ final class Claims
             $k = self::who($pid, $r['raw_name']) . '|' . Store::key($r['store']);
             $d = json_decode((string) $r['data'], true) ?: [];
             $s = $out[$k] ?? ['who' => self::who($pid, $r['raw_name']), 'person_id' => $pid, 'name' => $r['pname'] ?? $r['raw_name'], 'store' => $r['store'],
-                'dates' => [], 'roles' => [], 'rail' => 0, 'bus' => 0, 'taxi' => 0, 'other' => 0, 'legs' => [], 'notes' => []];
+                'dates' => [], 'roles' => [], 'rail' => 0, 'bus' => 0, 'taxi' => 0, 'express' => 0, 'other' => 0, 'legs' => [], 'notes' => []];
             $s['dates'][$r['the_date']] = true;
             if (($d['職種名'] ?? '') !== '') {
                 $s['roles'][$r['the_date']] = $d['職種名'];
@@ -492,7 +492,7 @@ final class Claims
             $amt = (int) $r['amount'];
             if ($r['kind'] === '交通費') {
                 $how = $d['交通手段'] ?? '';
-                $s[$how === 'バス' ? 'bus' : ($how === 'タクシー' ? 'taxi' : 'rail')] += $amt;
+                $s[self::mode($how)] += $amt;
                 $s['legs'][] = [$r['the_date'], $how, $d['出発駅'] ?? '', $d['到着駅'] ?? '', $d['往復/片道'] ?? '', $amt];
             } else {
                 $desc = trim(($d['経費種別'] ?? '') . ' ' . ($d['摘要(説明)'] ?? ''));
@@ -530,17 +530,18 @@ final class Claims
         }
         [$from, $to] = [$l['start'], $l['end']];
         $in = fn(string $d): bool => $d >= $from && $d <= $to;
-        $part = ['in' => ['rail' => 0, 'bus' => 0, 'taxi' => 0], 'out' => ['rail' => 0, 'bus' => 0, 'taxi' => 0]];
+        $part = ['in' => ['rail' => 0, 'bus' => 0, 'taxi' => 0, 'express' => 0], 'out' => ['rail' => 0, 'bus' => 0, 'taxi' => 0, 'express' => 0]];
         foreach ($s['legs'] as $g) {
-            $part[$in($g[0]) ? 'in' : 'out'][$g[1] === 'バス' ? 'bus' : ($g[1] === 'タクシー' ? 'taxi' : 'rail')] += (int) $g[5];
+            $part[$in($g[0]) ? 'in' : 'out'][self::mode($g[1])] += (int) $g[5];
         }
         $dates = array_keys($s['dates']);
         $l['form_fare'] = $l['rail'] + $l['bus'];
         $l['form_days'] = $l['days'];
         $l['st_in'] = $part['in'];
         $l['st_in_days'] = count(array_filter($dates, $in));
-        if (empty($l['lean']) && $l['rail'] + $l['bus'] + $l['taxi'] + $l['express'] === 0 && $s['rail'] + $s['bus'] + $s['taxi'] > 0) {
-            [$l['rail'], $l['bus'], $l['taxi']] = [$s['rail'], $s['bus'], $s['taxi']];
+        if (empty($l['lean']) && $l['rail'] + $l['bus'] + $l['taxi'] + $l['express'] === 0 && $s['rail'] + $s['bus'] + $s['taxi'] + $s['express'] > 0) {
+            [$l['rail'], $l['bus'], $l['taxi'], $l['express']] = [$s['rail'], $s['bus'], $s['taxi'], $s['express']];
+            $l['toll'] ??= 0;
             $l['days'] = max($l['days'], count($dates));
             [$l['start'], $l['end']] = [min($from, min($dates)), max($to, max($dates))];
             if ($l['origin'] === '' && ($s['legs'][0] ?? null) !== null) {
@@ -552,6 +553,9 @@ final class Claims
         }
         $out = array_values(array_filter($dates, fn($d) => !$in($d)));
         if ($out !== []) {
+            if ($l['express'] === 0 && $part['out']['express'] > 0) {
+                $l['toll'] ??= 0;
+            }
             foreach ($part['out'] as $f => $v) {
                 $l[$f] += $v;
             }
@@ -562,6 +566,17 @@ final class Claims
         return $l;
     }
 
+    /** シフトークの交通手段 → 申請の欄（「新幹線／特急」は特急等。r6 の K列・再掲に出すため） */
+    private static function mode(string $how): string
+    {
+        return match (true) {
+            $how === 'バス' => 'bus',
+            $how === 'タクシー' => 'taxi',
+            str_contains($how, '新幹線') || str_contains($how, '特急') => 'express',
+            default => 'rail',
+        };
+    }
+
     private static function fromShiftalk(array $s): array
     {
         $dates = array_keys($s['dates']);
@@ -569,7 +584,7 @@ final class Claims
         return [
             'who' => $s['who'], 'person_id' => $s['person_id'], 'name' => $s['name'], 'store' => $s['store'], 'source' => 'shiftalk', 'form' => null, 'st' => $s,
             'start' => min($dates), 'end' => max($dates), 'days' => count($dates), 'origin' => $first[2] ?? '', 'dest' => $first[3] ?? '', 'oneway' => null,
-            'rail' => $s['rail'], 'bus' => $s['bus'], 'taxi' => $s['taxi'], 'express' => 0, 'hotel' => false, 'nights' => 0, 'hotel_amt' => 0,
+            'rail' => $s['rail'], 'bus' => $s['bus'], 'taxi' => $s['taxi'], 'express' => $s['express'], 'toll' => 0, 'hotel' => false, 'nights' => 0, 'hotel_amt' => 0,
             'co_hotel' => false, 'hotel_station' => '', 'note' => implode('／', $s['notes']), 'dups' => [], 'picked' => false, 'cands' => [],
             'role' => self::topRole($s['roles']), 'move' => '', 'move_raw' => '',
         ];

@@ -127,6 +127,29 @@ final class LeanFormTest extends DbTestCase
         $this->assertSame(['person', 'company', ''], [\App\Expense\Receipts::paid('自分（立替）'), \App\Expense\Receipts::paid('TRENDLINKS'), \App\Expense\Receipts::paid('')]);
     }
 
+    /** 3フォーム版（12/12）：宿泊費・移動時間・払った人を聞かず、領収書の種類は「用途」。メールは集めない */
+    public function testThreeFormVersion(): void
+    {
+        Ledger::add('木村 葵');
+        $this->travel('n1', '木村 葵', 'ビックカメラ 立川店', ['ホテルに泊まりましたか' => '泊まった（自分で払った）', '泊数' => '2', 'ホテルと店の間の片道運賃' => '200']);
+        $k = $this->lines()['木村 葵'];
+        $this->assertSame(0, $k['hotel_amt']);
+        $this->assertCount(1, preg_grep('/^宿泊費がまだ（フォームでは聞かない/u', $k['hard']), implode("\n", $k['hard']));
+        $move = array_values(preg_grep('/^移動時間がまだ/u', $k['soft']));
+        $this->assertCount(1, $move, '首都圏の宿泊有りは移動時間を事務が入れる');
+        $this->assertTrue(Prep::office($move[0]));
+
+        FormInbox::accept(['form' => 'receipt', 'response_id' => 'rc9', 'email' => '', 'submitted_at' => '2026-12-07 11:00:00', 'answers' => [
+            '誰の分か（名前）' => '木村 葵', '稼働店舗' => 'ビックカメラ 立川店', '利用した日' => '2026-12-03', '用途' => 'ホテル', '金額（税込）' => '15000']]);
+        $pk = (int) \App\Db::value("SELECT id FROM form_responses WHERE response_id = 'rc9'");
+        \App\Db::exec('INSERT INTO form_files (response_pk, question, file_id, name, mime, bytes, sha256, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$pk, '写真', 'rc9', 'rc9.pdf', 'application/pdf', 10, hash('sha256', 'rc9'), 'rc9.pdf']);
+        $k = $this->lines()['木村 葵'];
+        $this->assertSame(['ホテル', ''], [$k['receipts'][0]['kind'] ?? null, $k['receipts'][0]['paid'] ?? null], '「用途」を種類として読む');
+        $this->assertSame([15000, 15000, '領収書'], [$k['hotel_amt'], $k['own_hotel'], $k['hotel_from'] ?? null], '自分で払った宿は領収書の額');
+        $this->assertSame([], preg_grep('/^宿泊費/u', $k['hard']), implode("\n", $k['hard']));
+    }
+
     public function testOfficeFillsWhatTheFormDoesNotAsk(): void
     {
         $pid = Ledger::add('上田 空');

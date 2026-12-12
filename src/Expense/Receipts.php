@@ -74,7 +74,7 @@ final class Receipts
         return [
             'id' => (int) $r['id'], 'name' => (string) $r['name'], 'path' => (string) $r['path'], 'sha' => (string) ($r['sha256'] ?? ''), 'date' => $d, 'partner' => $paid === 'partner', 'people' => max(1, $people),
             'paid' => $paid, 'hotel' => FormSpec::text($a['ホテル名（ホテルのときだけ）'] ?? ''),
-            'kind' => FormSpec::text($a['種類'] ?? ''), 'amount' => FormSpec::int($a['金額（税込）'] ?? ''),
+            'kind' => FormSpec::text($a['種類'] ?? $a['用途'] ?? ''), 'amount' => FormSpec::int($a['金額（税込）'] ?? ''),
             'line' => FormSpec::text($a['取得元'] ?? '') === 'LINE',
             'small' => $size !== false && max($size[0], $size[1]) < self::MIN_SIDE,
         ];

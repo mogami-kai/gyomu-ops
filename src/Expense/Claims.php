@@ -183,6 +183,15 @@ final class Claims
                 $sha[$r['sha']] = true;
                 $l['receipts'][] = $r;
             }
+            if (!empty($l['hotel_rc']) && $l['hotels'] === []) {
+                $sum = array_sum(array_map(fn($r) => Receipts::field($r['kind']) === 'hotel_amt' && in_array($r['paid'], ['person', ''], true) ? (int) $r['amount'] : 0, $l['receipts']));
+                if ($sum > 0) {
+                    $l['hotel_amt'] = $l['own_hotel'] = $sum;
+                    $l['hotel_amt'] += $l['co_amt'];
+                    $l['pay']['person'] = $sum;
+                    $l['hotel_from'] = '領収書';
+                }
+            }
             if ($l['old']) {
                 // 旧フォームにタクシー・特急の欄は無い：届いた領収書の額を使う
                 foreach (['taxi', 'express'] as $f) {
@@ -349,6 +358,8 @@ final class Claims
             'co_hotel' => $co, 'hotel_station' => F::text($a['ホテルの最寄り駅'] ?? ''), 'note' => F::text($a['備考'] ?? ''),
             'role' => F::text($a['役割'] ?? ''), 'move' => $hotel ? self::hours(F::text($a['自宅から店までの移動時間（片道）'] ?? '')) : '',
             'move_raw' => F::text($a['自宅から店までの移動時間（片道）'] ?? ''),
+            // 3フォーム版（12/12）は宿泊費を聞かない：自分で払った宿は領収書の額を使う
+            'hotel_rc' => $hotel && !$co && F::text($a['宿泊費の合計'] ?? '') === '',
             'old' => F::text($a['取得元'] ?? '') === self::OLD,
         ];
     }
@@ -707,7 +718,8 @@ final class Claims
                 $hard[] = '終了日が開始日より前';
             }
             if ($l['hotel'] && !$l['hotel_amt'] && !$l['co_hotel']) {
-                $hard[] = $l['old'] ? '宿泊費がまだ（旧フォームに欄が無い。宿の領収書を見て、行を開いて入れる。ほとんどは会社が払った宿）' : '泊まったのに宿泊費が 0（会社が取った宿なら「' . self::CO_HOTEL . '」を選ぶ）';
+                $hard[] = $l['old'] ? '宿泊費がまだ（旧フォームに欄が無い。宿の領収書を見て、行を開いて入れる。ほとんどは会社が払った宿）'
+                    : (!empty($l['hotel_rc']) ? '宿泊費がまだ（フォームでは聞かない。宿の領収書が届けばその額が入る）' : '泊まったのに宿泊費が 0（会社が取った宿なら「' . self::CO_HOTEL . '」を選ぶ）');
             }
             if ($l['co_hotel'] && $l['co_hotels'] === []) {
                 $soft[] = sprintf('会社が取った宿の額がまだ（%d泊。領収書を見て、行を開いて入れる。ほかの人の行にまとめたなら確認済みにする）', $l['nights']);
@@ -730,7 +742,7 @@ final class Claims
                     : (!empty($l['lean']) ? '役割が分からない（ネーム・シフトークに無い。週の表の人数に要る。行を開いて入れる）' : '役割が空（週の表の人数に要る）');
             }
             if ($l['hotel'] && $l['area'] === '首都圏' && $l['move'] === '') {
-                $soft[] = $l['old'] ? '移動時間がまだ（旧フォームに欄が無い。内訳書の Q 列に要る。行を開いて入れる）' : '移動時間が読めない（「' . $l['move_raw'] . '」。内訳書の Q 列に要る）';
+                $soft[] = $l['old'] || $l['move_raw'] === '' ? '移動時間がまだ（フォームに欄が無い。内訳書の Q 列に要る。行を開いて入れる）' : '移動時間が読めない（「' . $l['move_raw'] . '」。内訳書の Q 列に要る）';
             }
             if ($l['hotel'] && $l['move'] !== '' && (float) $l['move'] < 2) {
                 $why[] = '移動時間 ' . $l['move'] . ' で宿泊有り（2時間以上が決まり。9月も 1.5h で通っている）';

@@ -118,9 +118,16 @@ final class Importer
         return Db::tx(function () use ($fileName, $bytes, $messages): array {
             $id = Db::insert('INSERT INTO imports (kind, file_name, sha256, path) VALUES (?, ?, ?, ?)', ['line', mb_substr($fileName, 0, 255), hash('sha256', $bytes . microtime()), '']);
             $r = LineReports::store($messages, $id);
-            $client = str_contains($fileName . mb_substr($bytes, 0, 300), 'ネクセル') ? 'nexcel' : 'frontier';
-            $n = LineNames::store(array_map(fn(array $m): array => $m + ['client' => $client], $messages));
-            $notes = $r['seen'] === 0 && $n['seen'] === 0 ? ['実施報告（○/○ 店舗名… スタッフ名→…）もネーム（店 日／DL：名前（カナ））も見つかりませんでした'] : [];
+            // ネームは決めたトークの物だけ読む（ほかのトークの名前を台帳・シフトに混ぜない）。見出しの無いテキストは今までどおり
+            $flat = fn(string $s): string => (string) preg_replace('/\s+/u', '', $s);
+            $talk = preg_match('/^(?:\x{FEFF})?\[LINE\]\s*(.+?)のトーク履歴/u', mb_substr($bytes, 0, 300), $tm) ? trim($tm[1]) : null;
+            $talks = array_map($flat, LineNames::talks());
+            $client = $talk !== null && $talks !== [] ? array_search($flat($talk), $talks, true)
+                : (str_contains($fileName . mb_substr($bytes, 0, 300), 'ネクセル') ? 'nexcel' : 'frontier');
+            $n = $client === false ? ['seen' => 0] : LineNames::store(array_map(fn(array $m): array => $m + ['client' => $client], $messages));
+            $notes = $r['seen'] === 0 && $n['seen'] === 0 ? [$client === false
+                ? '「' . $talk . '」は実施報告もネームも無いトークのため、何も読んでいません（ネームは決めたトークの物だけ読みます）'
+                : '実施報告（○/○ 店舗名… スタッフ名→…）もネーム（店 日／DL：名前（カナ））も見つかりませんでした'] : [];
             if ($n['seen'] > 0) {
                 $notes[] = sprintf('ネーム %d件を読みました（同じ枠は後の発言を使う）', $n['seen']);
             }

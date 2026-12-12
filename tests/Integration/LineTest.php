@@ -45,6 +45,21 @@ final class LineTest extends DbTestCase
         $this->assertSame(0, (int) Db::value("SELECT COUNT(*) FROM line_reports WHERE names_raw LIKE '%私用%'"));
     }
 
+    public function testNamesAreReadOnlyFromTheNamesTalk(): void
+    {
+        $was = ['line_names_talk' => \App\Config::get('line_names_talk', ''), 'line_names_nexcel_talk' => \App\Config::get('line_names_nexcel_talk', '')];
+        \App\Config::override(['line_names_talk' => 'テスト ネーム', 'line_names_nexcel_talk' => 'テスト 別ネーム']);
+        $post = "2026/12/04(金)\n09:48\t青木 健\t\"ネームです\n\nビックカメラ立川　5-6日\nDL：森　奏（モリ　カナデ）\"\n";
+        $r = Importer::import('[LINE] ほかの話.txt', "[LINE] ほかの話のトーク履歴\n保存日時：2026/12/08 9:00\n\n" . $post);
+        $this->assertSame(0, (int) Db::value('SELECT COUNT(*) FROM line_names'), 'ネームのトークでなければ名前を読まない');
+        $this->assertStringContainsString('何も読んでいません', implode(' ', $r['notes']));
+        Importer::import('[LINE] テスト ネーム.txt', "[LINE] テスト ネームのトーク履歴\n保存日時：2026/12/08 9:00\n\n" . $post);
+        $this->assertSame(['frontier'], array_column(Db::all('SELECT DISTINCT client FROM line_names'), 'client'));
+        Importer::import('[LINE] テスト別ネーム.txt', "[LINE] テスト　別ネームのトーク履歴\n保存日時：2026/12/08 9:00\n\n" . str_replace('9:48', '9:49', $post));
+        $this->assertContains('nexcel', array_column(Db::all('SELECT DISTINCT client FROM line_names'), 'client'), '空白の違いは同じトーク');
+        \App\Config::override($was);
+    }
+
     public function testSecondDownloadOfTheSameTabReplacesTheFirst(): void
     {
         $this->assertSame('12月', ShiftSheet::tab('総合シフト - 12月 (1).csv', 12));

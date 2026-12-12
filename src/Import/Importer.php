@@ -38,6 +38,11 @@ final class Importer
             }
         }
         if ($found === []) {
+            foreach (self::tables($fileName, $bytes) as $t) {
+                if (in_array('シフト稼動日', $t['header'], true) && in_array('報告書No.', $t['header'], true)) {
+                    throw new UserError('「' . $fileName . '」はシフトークの「シフト報告書」（日報）で、交通費・経費が入っていないため取り込みませんでした。フロンチャーから届く交通費（download_transportations）と経費（download_expenses）の CSV を取り込んでください');
+                }
+            }
             throw new UserError('「' . $fileName . '」の種類を判別できませんでした。シフトーク・フォーム回答シート・交通費集計（旧フォーム）・スタッフ情報・総合シフト・LINE トーク履歴のいずれかを取り込んでください');
         }
         if (count($found) === 1) {

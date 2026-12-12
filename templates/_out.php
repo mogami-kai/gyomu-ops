@@ -90,7 +90,7 @@ $mEnd = date('Y-m-t', strtotime($m . '-01'));
   <?php if ($can): ?>
   <form method="post" action="/files/book" enctype="multipart/form-data" class="drop rules">
     <?= csrf_field() ?><input type="hidden" name="m" value="<?= h($m) ?>">
-    <p>先方から新しい様式が届いたら登録してください（次回の作成から使用します）。</p>
+    <p>毎月、フロンチャーから届くその月の表（最新の版）を登録してください（次回の作成から使用します）。</p>
     <label class="sbtn">様式を登録<input type="file" name="file" accept=".xlsx" hidden data-submit></label>
   </form>
   <?php endif; ?>

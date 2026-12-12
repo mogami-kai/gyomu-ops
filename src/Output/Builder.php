@@ -414,7 +414,7 @@ final class Builder
         [, $ym, $from] = Week::part($period);
         $book = Templates::path('kanshinetsu_report');
         if ($book === '' || !is_file($book)) {
-            throw new UserError('費用報告書の様式（' . (int) substr($ym, 5) . '月分）が未登録です。出力の「様式を登録」から登録してください');
+            throw new UserError('費用報告書の様式（' . (int) substr($ym, 5) . '月分）が未登録です。フロンチャーからその月の表を受け取り、出力の「様式を登録」から登録してください');
         }
         $until = min(Claims::week($period)['to'], date('Y-m-t', strtotime($ym . '-01')));
         $stops = [];

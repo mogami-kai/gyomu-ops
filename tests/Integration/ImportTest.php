@@ -179,6 +179,18 @@ PY;
         $this->assertSame('2026-11-4', Week::shift('2026-12-1', -1));
     }
 
+    public function testShiftReportSaysWhatToSendInstead(): void
+    {
+        try {
+            Importer::import('shift_report_1.csv', "報告書No.,回答数,報告書名,シフト稼動日,スタッフコード,スタッフ名,店舗\n1,1,日報,2026/12/3,fro011,上田 空,群）ジョーシン太田店\n");
+            $this->fail('シフト報告書は入れない');
+        } catch (UserError $e) {
+            $this->assertStringContainsString('シフト報告書', $e->getMessage());
+            $this->assertStringContainsString('download_transportations', $e->getMessage());
+        }
+        $this->assertSame(0, (int) Db::value('SELECT COUNT(*) FROM imports'));
+    }
+
     public function testUnknownFileIsRefused(): void
     {
         $this->expectException(UserError::class);

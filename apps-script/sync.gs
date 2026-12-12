@@ -3,7 +3,8 @@
 //      APP_URL     アプリの受け口（https://〜/hook/form）
 //      FORM_SECRET アプリの .env の FORM_SECRET と同じ値（32文字以上）
 // 2. setupSync を1回だけ実行する（答えが来たら送る・1時間ごとの見直し、の2つの自動実行が入る）
-// 3. 前の答えを全部送り直したいときは resendAll を実行する
+// 3. 前の答えを全部送り直したいときは resendAll を実行する（多いときは区切って、1分後に続きを自動で送る）
+// 送れなかった答えは次の見直しで送り直す（5回まで）。残ったときは Apps Script から持ち主にメールが届く
 // アプリは同じ答えを何度受け取っても1件にする。直した答えは新しいほうで上書きする。
 
 var SYNC_KEYS = {
@@ -17,7 +18,7 @@ function setupSync() {
     throw new Error('スクリプト プロパティに APP_URL と FORM_SECRET（32文字以上）を入れてから実行してください');
   }
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (['onAnswer_', 'reconcile'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+    if (['onAnswer_', 'reconcile', 'continueSync_'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
   Object.keys(SYNC_KEYS).forEach(function (k) {
     var id = p.getProperty(k);
@@ -33,38 +34,87 @@ function onAnswer_(e) {
   if (key) send_(key, e.response);
 }
 
-// 1時間ごと：前回から2時間さかのぼって、届いた答え・直した答えを送る（送り漏れの拾い直し）
+// 1時間ごと：フォームごとに、前に送り終えた所から2時間さかのぼって、届いた答え・直した答えを送る（送り漏れの拾い直し）
 function reconcile() {
-  sendSince_(Number(PropertiesService.getScriptProperties().getProperty('SYNC_SINCE') || 0) - 2 * 3600 * 1000);
+  sync_(false);
 }
 
+// 前の答えを全部送り直す。多いときは4分半ごとに区切り、1分後に続きを自動で送る
 function resendAll() {
-  sendSince_(0);
+  sync_(true);
 }
 
-function sendSince_(since) {
+function continueSync_() {
+  sync_(false);
+}
+
+var BUDGET_MS = 4.5 * 60 * 1000; // Apps Script は1回6分まで。その前に区切る
+var MAX_TRIES = 5;
+
+function sync_(all) {
   var p = PropertiesService.getScriptProperties();
-  var start = Date.now(), sent = 0, failed = [];
-  Object.keys(SYNC_KEYS).forEach(function (k) {
-    var id = p.getProperty(k);
-    if (!id) return;
-    var f = FormApp.openById(id);
+  var start = Date.now(), sent = 0, done = true;
+  var partial = p.getProperty('SYNC_PARTIAL') === '1'; // 前の回を区切った：さかのぼらずに続きから
+  var failed = JSON.parse(p.getProperty('SYNC_FAILED') || '{}'); // 'form|答えのID' → {tries, msg}
+  var left = function () { return Date.now() - start < BUDGET_MS; };
+  var formId = {};
+  Object.keys(SYNC_KEYS).forEach(function (k) { if (p.getProperty(k)) formId[SYNC_KEYS[k]] = p.getProperty(k); });
+
+  // 前に送れなかった答えを先に送り直す（MAX_TRIES 回まで。それより後は一覧に残すだけ）
+  Object.keys(failed).forEach(function (fk) {
+    var key = fk.split('|')[0], rid = fk.slice(key.length + 1), f = failed[fk];
+    if (!left() || f.tries >= MAX_TRIES || !formId[key]) return;
+    try {
+      send_(key, FormApp.openById(formId[key]).getResponse(rid));
+      delete failed[fk];
+      sent++;
+    } catch (err) {
+      failed[fk] = { tries: f.tries + 1, msg: String(err.message).slice(0, 200) };
+    }
+  });
+
+  // 1件送れなくても止めない：送れなかった物は SYNC_FAILED に残し、送り終えた所（SINCE_フォーム）は進める
+  Object.keys(formId).forEach(function (key) {
+    if (!done) return;
+    var prop = 'SINCE_' + key;
+    var since = all ? 0 : Math.max(0, Number(p.getProperty(prop) || p.getProperty('SYNC_SINCE') || 0) - (partial ? 0 : 2 * 3600 * 1000));
+    var f = FormApp.openById(formId[key]);
     var rs = since > 0 ? f.getResponses(new Date(since)) : f.getResponses();
-    rs.forEach(function (r) {
+    rs.sort(function (a, b) { return a.getTimestamp().getTime() - b.getTimestamp().getTime(); });
+    var last = null;
+    for (var i = 0; i < rs.length; i++) {
+      if (!left()) { done = false; break; }
+      var r = rs[i], fk = key + '|' + r.getId();
       try {
-        send_(SYNC_KEYS[k], r);
+        send_(key, r);
+        delete failed[fk];
         sent++;
       } catch (err) {
-        failed.push(SYNC_KEYS[k] + ' ' + r.getId() + '：' + err.message);
+        failed[fk] = { tries: ((failed[fk] || {}).tries || 0) + 1, msg: String(err.message).slice(0, 200) };
       }
-    });
+      last = r.getTimestamp().getTime();
+    }
+    if (last !== null) p.setProperty(prop, String(last));
   });
-  if (failed.length) {
-    Logger.log('送れなかった答え ' + failed.length + ' 件（次の見直しでもう一度送る）\n' + failed.join('\n'));
-    throw new Error('送れなかった答えがあります（' + failed.length + ' 件）');
+  p.setProperty('SYNC_FAILED', JSON.stringify(failed));
+  p.setProperty('SYNC_PARTIAL', done ? '0' : '1');
+
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'continueSync_') ScriptApp.deleteTrigger(t);
+  });
+  if (!done) {
+    ScriptApp.newTrigger('continueSync_').timeBased().after(60 * 1000).create();
+    Logger.log('送った答え ' + sent + ' 件。多いので区切りました（1分後に続きを送ります）');
+  } else {
+    Logger.log('送った答え ' + sent + ' 件');
   }
-  p.setProperty('SYNC_SINCE', String(start));
-  Logger.log('送った答え ' + sent + ' 件');
+  var ng = Object.keys(failed);
+  if (ng.length) {
+    // 失敗で終えると、Apps Script から持ち主にメールが届く（送れなかった答えに気づけるように）
+    throw new Error('送れなかった答え ' + ng.length + ' 件（次の見直しで送り直します）\n' + ng.map(function (fk) {
+      return fk + '（' + failed[fk].tries + '回）' + failed[fk].msg;
+    }).join('\n'));
+  }
 }
 
 function formKey_(formId) {

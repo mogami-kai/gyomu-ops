@@ -37,7 +37,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
 <div id="pg">
 <div class="work" id="prep" data-m="<?= h($m) ?>">
   <div class="wbar">
-    <label class="month"><span class="vh">対象月</span><select id="month" data-month="/prep"><?php foreach ($months as $x): ?><option value="<?= h($x) ?>"<?= $x === $m ? ' selected' : '' ?>><?= h(date('Y年n月', strtotime($x . '-01'))) ?></option><?php endforeach; ?></select></label>
+    <label class="month"><span class="vh">対象月</span><select id="month" data-month="/prep" autocomplete="off"><?php foreach ($months as $x): ?><option value="<?= h($x) ?>"<?= $x === $m ? ' selected' : '' ?>><?= h(date('Y年n月', strtotime($x . '-01'))) ?></option><?php endforeach; ?></select></label>
     <div class="seg" role="tablist" aria-label="承認">
       <button type="button" role="tab" data-tab="open" aria-selected="true">承認前<span class="cnt" data-cnt="open"></span></button>
       <button type="button" role="tab" data-tab="done" aria-selected="false">承認済<span class="cnt" data-cnt="done"></span></button>

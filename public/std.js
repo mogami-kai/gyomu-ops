@@ -8,6 +8,11 @@
     if (e.target.id !== 'month') return;
     location.href = `${e.target.dataset.month}?m=${encodeURIComponent(e.target.value)}`;
   });
+  // ブラウザの戻るで前の画面に戻ったとき、月の選択を一覧の月に合わせる（選んだ月のまま残らない）
+  addEventListener('pageshow', () => {
+    const s = $('#month');
+    if (s) for (const o of s.options) if (o.defaultSelected) s.value = o.value;
+  });
 
   // 右から開く枠（出力）
   let cur = null;

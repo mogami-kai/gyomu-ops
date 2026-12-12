@@ -51,7 +51,7 @@ final class People
         }
         if ($name !== $p['name']) {
             Db::exec('UPDATE people SET name = ?, name_key = ? WHERE id = ?', [$name, Ledger::key($name), (int) $id]);
-            Ledger::linkAlias((int) $id, $p['name'], 'manual');
+            Ledger::linkAlias((int) $id, $p['name'], 'rename');
             if (Ledger::key($name) !== $p['name_key']) {
                 Ledger::relink(Ledger::key($name), (int) $id);
             }
@@ -76,7 +76,19 @@ final class People
             $r['candidates'] = self::candidates($r['name_key'], $people);
         }
         unset($r);
-        View::page('氏名照合', 'names', ['rows' => $rows, 'people' => $people], 'people');
+        View::page('氏名照合', 'names', ['rows' => $rows, 'people' => $people, 'linked' => Ledger::aliases()], 'people');
+    }
+
+    /** 照合を取り消す（誤って別の人に照合したとき） */
+    public static function unlink(): void
+    {
+        try {
+            $r = Ledger::unlinkAlias(Http::post('key'));
+        } catch (\InvalidArgumentException $e) {
+            throw new UserError($e->getMessage());
+        }
+        Http::flash('ok', '「' . $r['raw'] . '」の ' . $r['name'] . ' への照合を取り消しました。照合待ちの一覧から、正しい人を選び直してください');
+        Http::back('/names');
     }
 
     /** 似た名前の候補（見せるだけ。勝手には結ばない） */

@@ -49,15 +49,29 @@ final class Edit
         return ['inn' => implode('・', array_unique(array_filter(array_column($all, 'hotel')))), 'paid_by' => isset(self::PAY[$by]) ? $by : 'person'];
     }
 
+    /** 編集欄を開いた時の行の中身の印。保存の時に違えば、ほかの人が先に直している */
+    public static function version(array $l): string
+    {
+        return substr(sha1(json_encode([self::values($l), self::inn($l), $l['fill'] ?? [], $l['mark']['state'] ?? '', $l['form']['response_id'] ?? '', (string) $l['role']], JSON_UNESCAPED_UNICODE)), 0, 12);
+    }
+
     /**
-     * 行を保存し、approve なら承認する
+     * 行を保存し、approve なら承認する（途中で断ったら何も残さない）
      * @return array{ok:bool, approved:bool, msg:string, undo?:array}
      */
     public static function save(string $p, string $id, array $in, bool $approve = true): array
     {
+        return Db::tx(fn(): array => self::apply($p, $id, $in, $approve));
+    }
+
+    private static function apply(string $p, string $id, array $in, bool $approve): array
+    {
         [, $l, $u] = self::find($p, $id);
         if ($u !== null) {
             return self::nofile($p, $id, $u, trim((string) ($in['note'] ?? '')));
+        }
+        if (($in['v'] ?? '') !== '' && $in['v'] !== self::version($l)) {
+            throw new \InvalidArgumentException('この行は、編集欄を開いたあとにほかの人が直しています。保存していません。画面を更新して今の値を確かめてから、もう一度直してください');
         }
         $pid = $l['person_id'];
         $store = (string) $l['store'];
@@ -74,13 +88,17 @@ final class Edit
         if ($pid === null) {
             return ['ok' => true, 'approved' => false, 'msg' => ($changed !== [] ? '地域を保存しました。' : '') . '氏名が人財台帳と照合されていないため、編集・承認できません（人員管理 › 氏名照合）'];
         }
+        // 申請を選び直したとき、編集欄に残っている前の申請の数・宿・役割は事務の入力として扱わない（選んだ申請の値を使う）
+        $shown = null;
         if (($in['response_id'] ?? '') !== '' && $l['cands'] !== [] && in_array($in['response_id'], array_column($l['cands'], 'response_id'), true) && $in['response_id'] !== $l['form']['response_id']) {
+            $shown = self::values($l) + self::inn($l) + ['role' => (string) $l['role'], 'move' => (string) $l['move_raw']];
             $at = (string) Db::value("SELECT submitted_at FROM form_responses WHERE form = 'travel' AND response_id = ?", [$in['response_id']]);
             Db::exec('INSERT INTO claim_picks (person_id, store, week_key, response_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE response_id = VALUES(response_id)', [$pid, $store, $p, $in['response_id']]);
             ChangeLog::add($pid, $store, $p, '使う申請', date('n/j G:i', strtotime((string) $l['form']['submitted_at'])) . ' 送信', date('n/j G:i', strtotime($at)) . ' 送信');
             $changed[] = '使用する申請';
             [, $l] = self::find($p, $id);
         }
+        $asShown = fn(string $k, mixed $v): bool => $shown !== null && $v === $shown[$k] && ($k === 'inn' || $k === 'paid_by' || (string) ($l['fill'][$k] ?? '') === '');
         $now = self::values($l);
         $num = [];
         foreach (Claims::EDIT as $k => $label) {
@@ -88,12 +106,15 @@ final class Edit
                 continue;
             }
             $v = self::int((string) $in[$k], $label, in_array($k, ['days', 'nights'], true) ? 31 : 10000000);
+            if ($asShown($k, $v)) {
+                continue;
+            }
             $num[$k] = $v;
         }
         // 宿：名前・支払区分・額・泊数を1件にまとめて入れ直す（関信越は費用報告書の宿の欄に名前が要る）
         $was = self::inn($l);
-        $inn = array_key_exists('inn', $in) ? mb_substr(trim((string) $in['inn']), 0, 120) : $was['inn'];
-        $by = isset(self::PAY[$in['paid_by'] ?? '']) ? (string) $in['paid_by'] : $was['paid_by'];
+        $inn = array_key_exists('inn', $in) && !$asShown('inn', mb_substr(trim((string) $in['inn']), 0, 120)) ? mb_substr(trim((string) $in['inn']), 0, 120) : $was['inn'];
+        $by = isset(self::PAY[$in['paid_by'] ?? '']) && !$asShown('paid_by', (string) $in['paid_by']) ? (string) $in['paid_by'] : $was['paid_by'];
         $total = $num['hotel_amt'] ?? $now['hotel_amt'];
         $nights = $num['nights'] ?? $now['nights'];
         $hotelChanged = $total !== $now['hotel_amt'] || $nights !== $now['nights'] || $inn !== $was['inn'] || $by !== $was['paid_by'];
@@ -118,6 +139,7 @@ final class Edit
             if ($v === null) {
                 if ($had !== '') {
                     self::fill($pid, $store, $p, $k, '');
+                    ChangeLog::add($pid, $store, $p, Claims::EDIT[$k], $had, '申請の値に戻す');
                     $changed[] = Claims::EDIT[$k];
                 }
                 continue;
@@ -132,7 +154,7 @@ final class Edit
                 }
             }
         }
-        foreach (['role' => '役割', 'move' => '移動時間', 'trips' => '家との往復', 'toll' => '有料道路・駐車場', 'memo' => 'メモ'] as $k => $label) {
+        foreach (['origin' => '起点', 'dest' => '終点', 'role' => '役割', 'move' => '移動時間', 'trips' => '家との往復', 'toll' => '有料道路・駐車場', 'memo' => 'メモ'] as $k => $label) {
             if (!array_key_exists($k, $in)) {
                 continue;
             }
@@ -147,8 +169,12 @@ final class Edit
                 throw new \InvalidArgumentException('移動時間を読み取れません（例：2.5h、2時間30分）');
             }
             $had = (string) Db::value('SELECT value FROM claim_fills WHERE person_id = ? AND store = ? AND week_key = ? AND item = ?', [$pid, $store, $p, $k]);
-            $shown = $k === 'role' ? (string) $l['role'] : ($k === 'move' ? (string) $l['move_raw'] : '');
-            if ($v === $had || ($had === '' && $v === $shown)) {
+            $cur = match ($k) {
+                'role', 'origin', 'dest' => (string) $l[$k],
+                'move' => (string) $l['move_raw'],
+                default => '',
+            };
+            if ($v === $had || ($had === '' && ($v === $cur || (isset($shown[$k]) && $v === $shown[$k])))) {
                 continue;
             }
             self::fill($pid, $store, $p, $k, $v);

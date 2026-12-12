@@ -58,6 +58,7 @@ final class App
         ['GET', '#^/names$#', [People::class, 'names']],
         ['POST', '#^/names/link$#', [People::class, 'link']],
         ['POST', '#^/names/add$#', [People::class, 'addFromName']],
+        ['POST', '#^/names/unlink$#', [People::class, 'unlink']],
         ['GET', '#^/imports$#', [Imports::class, 'index']],
         ['POST', '#^/imports$#', [Imports::class, 'upload']],
         ['POST', '#^/line/ask$#', [Imports::class, 'lineAsk']],

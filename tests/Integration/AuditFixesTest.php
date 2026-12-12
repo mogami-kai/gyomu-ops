@@ -209,6 +209,50 @@ final class AuditFixesTest extends DbTestCase
         $this->assertStringNotContainsString('出し直していない', (string) $m['report']);
     }
 
+    /** 前の週を直してから今週分を作ると、前の週の計算も作り直して入れる。r6 は作り直す前の古い週の計算では作らない */
+    public function testEarlierWeekEditGoesIntoTheNextReport(): void
+    {
+        if (!is_file((string) Config::get('templates.kanshinetsu_week')) || !is_file((string) Config::get('templates.kanshinetsu_month'))) {
+            $this->markTestSkipped('関信越のひな形が手元に無い');
+        }
+        $tools = dirname(__DIR__, 2) . '/tools';
+        Config::override(['tools_dir' => $tools, 'template_dir' => $this->tmp . '/tpl']);
+        exec(escapeshellarg((string) Config::get('python')) . ' ' . escapeshellarg($tools . '/tests/fake_book.py') . ' ' . escapeshellarg($this->tmp . '/book.xlsx') . ' 2026-12 2>&1', $out, $rc);
+        $this->assertSame(0, $rc, implode("\n", $out));
+        \App\Output\Templates::put('kanshinetsu_report', $this->tmp . '/book.xlsx');
+        $ueda = Ledger::add('上田 空');
+        Ledger::add('森 奏');
+        $this->shiftalk([
+            ['2026/12/5', 'fro011', '上田 空', '群）ジョーシン太田店', '往復', 3000, 'ディレクター'],
+            ['2026/12/6', 'fro011', '上田 空', '群）ジョーシン太田店', '往復', 3000, 'ディレクター'],
+            ['2026/12/11', 'fro012', '森 奏', '栃）コジマ×ビックカメラさくら店', '往復', 2000, 'クローザー'],
+            ['2026/12/12', 'fro012', '森 奏', '栃）コジマ×ビックカメラさくら店', '往復', 2000, 'クローザー'],
+        ]);
+        $k1 = Builder::build('kr', '2026-12-1');
+        $k2 = Builder::build('kr', '2026-12-2');
+        Db::exec('UPDATE outputs SET submitted_at = NOW() WHERE id IN (?, ?)', [$k1, $k2]);
+        $was = json_decode((string) Db::value('SELECT report FROM outputs WHERE id = ?', [$k2]), true)['totals']['群）ジョーシン太田店 12/5〜12/6'];
+
+        Db::exec('INSERT INTO claim_fills (person_id, store, week_key, item, value) VALUES (?, ?, ?, ?, ?)', [$ueda, '群）ジョーシン太田店', '2026-12-1', 'rail', '9000']);
+        $m = Db::one('SELECT * FROM outputs WHERE id = ?', [Builder::build('km', '2026-12')]);
+        $this->assertSame(1, (int) $m['blocked']);
+        $this->assertStringContainsString('12月1週の申請が費用報告書を作ったあとに変わった', implode("\n", json_decode((string) $m['report'], true)['stops']));
+
+        $o = Db::one('SELECT * FROM outputs WHERE id = ?', [Builder::build('kr', '2026-12-2')]);
+        $r = json_decode((string) $o['report'], true);
+        $this->assertGreaterThan($was, $r['totals']['群）ジョーシン太田店 12/5〜12/6'], '1週目の直した額が入る');
+        $this->assertSame(['額を直した：群）ジョーシン太田店 12/5〜12/6 ' . number_format($was) . '円 → ' . number_format($r['totals']['群）ジョーシン太田店 12/5〜12/6']) . '円'], $r['diff']);
+        $this->assertStringStartsWith('関信越、先週分までを直したので、改めて送ります。', Builder::message($o));
+
+        Db::exec('UPDATE outputs SET submitted_at = NOW() WHERE id = ?', [$o['id']]);
+        $m = Db::one('SELECT * FROM outputs WHERE id = ?', [Builder::build('km', '2026-12')]);
+        $this->assertSame(0, (int) $m['blocked'], (string) $m['report']);
+        $this->assertSame(9000, json_decode((string) $m['report'], true)['totals']['12月1週 上田 空 群）ジョーシン太田店']);
+
+        $same = Db::one('SELECT * FROM outputs WHERE id = ?', [Builder::build('kr', '2026-12-2')]);
+        $this->assertSame('関信越、先週分までです。', Builder::message($same), '何も変わっていなければ「直した」と書かない');
+    }
+
     /** 先方の r6 は宿の領収書を「領収書等貼付_宿泊費」に貼って出す（10月の本物）。アプリから作っても貼られる */
     public function testMonthPastesHotelReceipts(): void
     {

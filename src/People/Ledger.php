@@ -163,6 +163,54 @@ final class Ledger
         });
     }
 
+    /**
+     * 手で（または LINE の読みで）結んだ表記を外す。その表記で結んだ行とメールも外し、氏名照合の一覧へ戻す（選び直すか、新しい人として登録する）
+     * @return array{raw:string, name:string}
+     */
+    public static function unlinkAlias(string $aliasKey): array
+    {
+        $a = Db::one('SELECT a.*, p.name, p.name_key FROM person_aliases a JOIN people p ON p.id = a.person_id WHERE a.alias_key = ?', [$aliasKey])
+            ?? throw new \InvalidArgumentException('取り消す照合が見つかりません（すでに取り消した可能性があります）');
+        $pid = (int) $a['person_id'];
+        $k = (string) $a['alias_key'];
+        Db::tx(function () use ($a, $pid, $k): void {
+            Db::exec('DELETE FROM person_aliases WHERE alias_key = ?', [$k]);
+            if ($k === $a['name_key']) {
+                return;
+            }
+            $mails = array_column(Db::all(
+                "SELECT e.email FROM person_emails e WHERE e.person_id = ? AND e.source <> 'manual' AND e.created_at >= ?
+                   AND e.email IN (SELECT f.email FROM form_responses f WHERE f.name_key = ? AND f.person_id = ? AND f.email IS NOT NULL)",
+                [$pid, $a['created_at'], $k, $pid]
+            ), 'email');
+            foreach ($mails as $m) {
+                Db::exec('DELETE FROM person_emails WHERE email = ? AND person_id = ?', [$m, $pid]);
+                Db::exec('UPDATE form_responses SET person_id = NULL WHERE email = ? AND person_id = ?', [$m, $pid]);
+            }
+            Db::exec('UPDATE form_responses SET person_id = NULL WHERE name_key = ? AND person_id = ?', [$k, $pid]);
+            foreach (['shift_entries', 'shiftalk_rows'] as $t) {
+                Db::exec("UPDATE {$t} SET person_id = NULL WHERE name_key = ? AND person_id = ?", [$k, $pid]);
+            }
+            Db::exec('DELETE FROM person_codes WHERE name_key = ? AND person_id = ?', [$k, $pid]);
+            foreach (Db::all('SELECT DISTINCT raw_name FROM line_names WHERE person_id = ?', [$pid]) as $r) {
+                if (self::key((string) $r['raw_name']) === $k) {
+                    Db::exec('UPDATE line_names SET person_id = NULL WHERE raw_name = ? AND person_id = ?', [$r['raw_name'], $pid]);
+                }
+            }
+            self::noteUnlinked((string) $a['raw'], 'undo', '前は ' . $a['name'], 'undone');
+        });
+        return ['raw' => (string) $a['raw'], 'name' => (string) $a['name']];
+    }
+
+    /** @return list<array> 手で（または LINE の読みで）結んだ表記。新しい順 */
+    public static function aliases(int $limit = 50): array
+    {
+        return Db::all(
+            "SELECT a.alias_key, a.raw, a.source, a.created_at, p.name FROM person_aliases a JOIN people p ON p.id = a.person_id
+             WHERE a.source IN ('manual', 'line') AND a.alias_key <> p.name_key ORDER BY a.created_at DESC, a.raw LIMIT " . max(1, $limit)
+        );
+    }
+
     /** 名前の形が同じで、まだ誰にも結んでいない行をこの人に結ぶ */
     public static function relink(string $nameKey, int $personId): void
     {

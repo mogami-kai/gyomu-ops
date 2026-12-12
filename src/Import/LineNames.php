@@ -413,6 +413,9 @@ final class LineNames
         foreach (Db::all('SELECT raw_name, MAX(kana) AS kana FROM line_names WHERE person_id IS NULL GROUP BY raw_name') as $r) {
             $name = (string) $r['raw_name'];
             $pid = Ledger::byName($name);
+            if ($pid === null && Db::value("SELECT 1 FROM unlinked_names WHERE name_key = ? AND reason = 'undone'", [Ledger::key($name)]) !== null) {
+                continue;
+            }
             if ($pid === null) {
                 if ((int) Db::value('SELECT COUNT(*) FROM people WHERE name_key = ? AND active = 1', [Ledger::key($name)]) > 1) {
                     continue;

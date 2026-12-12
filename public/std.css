@@ -798,3 +798,6 @@ body.std.dropping::after{content:'ドロップして取込';position:fixed;inset
 @media (max-width:760px){
   .std .nav{top:100%}
 }
+/* 12/12 精査：氏名照合の「照合した表記」（取り消せる一覧） */
+.std main>h2.lnk{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:17px;font-weight:600;margin:32px 0 12px}
+.std main>h2.lnk small{font-size:13px;font-weight:400;color:var(--sub)}

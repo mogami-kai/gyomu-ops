@@ -193,7 +193,7 @@ final class Builder
         $later = array_filter($r['notes'] ?? [], fn($n) => str_contains((string) $n, '領収書の写真が無い'));
         if ($o['kind'] === 'kr') {
             // 前の担当の実物（11/29）：「関信越、先週分までです。」＋「2w飯田の領収書は追って提出します。」
-            $lines = [!empty($r['corrected']) ? '関信越、先週分までを直したので、改めて送ります。' : '関信越、先週分までです。'];
+            $lines = [!empty($r['corrected']) && !empty($r['diff']) ? '関信越、先週分までを直したので、改めて送ります。' : '関信越、先週分までです。'];
             foreach (!empty($r['corrected']) ? $r['diff'] ?? [] : [] as $d) {
                 $lines[] = '・' . $d;
             }
@@ -430,7 +430,7 @@ final class Builder
                 continue;
             }
             $o = Db::one("SELECT * FROM outputs WHERE kind = 'kw' AND period = ? ORDER BY id DESC LIMIT 1", [$p]);
-            if ($p === $period || $o === null) {
+            if ($p === $period || $o === null || self::stale($o, $p)) {
                 try {
                     $o = Db::one('SELECT * FROM outputs WHERE id = ?', [self::buildOne('kw', $p, null)]);
                 } catch (UserError $e) {
@@ -457,6 +457,12 @@ final class Builder
         }
         file_put_contents("{$in}/週の確かめること.txt", implode("\n", $checks) . "\n");
         return [['--book', $book, '--month', $ym, '--until', $until, '--in', $in], $stops, self::env(), $checks, [], $weeks];
+    }
+
+    /** 週の計算を作ったあとに、その週の申請が変わったか */
+    private static function stale(array $kw, string $period): bool
+    {
+        return (json_decode((string) $kw['report'], true)['sig'] ?? '') !== Due::sig(Due::lines('kw', $period, null));
     }
 
     /** 関信越の月：その月の週の、いちばん新しい出す用（止まっていない）を集める */
@@ -511,6 +517,9 @@ final class Builder
             }
             if ((int) $o['blocked'] === 1) {
                 $stops[] = Week::partLabel($period) . 'の週のファイルが「直してから」のまま';
+            }
+            if (self::stale($o, $period)) {
+                $stops[] = Week::partLabel($period) . 'の申請が費用報告書を作ったあとに変わった（先に費用報告書を作り直して出す。週と月の合計を合わせるため）';
             }
             // 先方は週と月を1円まで合わせる（10/8）：出した費用報告書のあとに週の計算を作り直したなら、先に費用報告書を出し直す
             if (isset($sent[$period]) && $sent[$period] !== (int) $o['id']) {

@@ -96,7 +96,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
     <div class="ed-g">
     <div class="ed-box ed-input">
       <h4>入力</h4>
-      <form class="ed-in"><?= $hidden($e) ?>
+      <form class="ed-in"><?= $hidden($e) ?><?php if ($l !== null): ?><input type="hidden" name="v" value="<?= Edit::version($l) ?>"><?php endif; ?>
       <?php if ($e['kind'] === 'unsub'): ?>
         <?php if ($e['pid'] === null): ?>
           <p class="ed-note">氏名が未照合のため承認できません。<a href="/names">氏名照合</a></p>
@@ -111,6 +111,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
         $askRole = $kan && ($l['role'] === '' || isset($l['role_conflict']) || ($l['role_from'] ?? '') === '事務入力');
         $askMove = $l['hotel'] && !$kan;
         $askTrips = !empty($l['lean']) && $l['hotel'];
+        $askRoute = $l['source'] !== 'shiftalk' && ($l['origin'] === '' || $l['dest'] === '' || ($l['fill']['origin'] ?? '') !== '' || ($l['fill']['dest'] ?? '') !== '');
       ?>
         <?php if ($e['pid'] === null): ?><p class="ed-note">氏名が未照合のため編集・承認できません。<a href="/names">氏名照合</a></p><?php endif; ?>
         <div class="ed-f">
@@ -119,13 +120,14 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
             <label class="w2"><span>ホテル名<?= $kan ? '<i class="rq">*</i>' : '' ?></span><input name="inn" maxlength="120" value="<?= h($inn['inn']) ?>"></label>
             <label><span>支払</span><select name="paid_by"><?php foreach (Edit::PAY as $k => $w): ?><option value="<?= $k ?>"<?= $k === $inn['paid_by'] ? ' selected' : '' ?>><?= $w ?></option><?php endforeach; ?></select></label>
           <?php endif; ?>
+          <?php if ($askRoute): ?><label><span>起点<i class="rq">*</i></span><input name="origin" maxlength="60" value="<?= h($l['origin']) ?>" placeholder="自宅の最寄り駅"></label><label><span>終点<i class="rq">*</i></span><input name="dest" maxlength="60" value="<?= h($l['dest']) ?>" placeholder="店の最寄り駅"></label><?php endif; ?>
           <?php if ($askMove): ?><label><span>移動時間</span><input name="move" maxlength="20" value="<?= h($l['move_raw']) ?>" placeholder="2.5h"></label><?php endif; ?>
           <?php if ($askTrips): ?><label><span>往復回数</span><input name="trips" inputmode="numeric" value="<?= isset($l['trips']) ? (int) $l['trips'] : '' ?>"></label><?php endif; ?>
           <?php if ($askToll): ?><label><span>有料道路等</span><input name="toll" inputmode="numeric" value="<?= isset($l['toll']) ? (int) $l['toll'] : '' ?>"></label><?php endif; ?>
           <?php if ($askRole): ?><label><span>役割</span><select name="role"><option value=""></option><?php foreach (['ディレクター', 'クローザー', 'キャッチ'] as $rl): ?><option<?= $rl === $l['role'] ? ' selected' : '' ?>><?= $rl ?></option><?php endforeach; ?></select></label><?php endif; ?>
           <?php if ($e['pid'] !== null): ?><label class="w2"><span>メモ</span><input name="memo" maxlength="100" value="<?= h((string) ($l['fill']['memo'] ?? '')) ?>" placeholder="編集の根拠"></label><?php endif; ?>
         </div>
-        <?php if ($l['cands'] !== [] && !$l['picked']): ?>
+        <?php if ($l['cands'] !== []): ?>
         <fieldset class="ed-pick"><legend>使用する申請</legend><?php foreach ($l['cands'] as $cd): ?><label><input type="radio" name="response_id" value="<?= h($cd['response_id']) ?>"<?= $cd['used'] ? ' checked' : '' ?>><?= h(date('n/j G:i', strtotime($cd['submitted_at']))) ?> 送信<?= $cd['old'] ? '（旧様式）' : '' ?>　<?= h($md($cd['start']) . '〜' . $md($cd['end'])) ?>　<?= number_format($cd['claim']) ?>円</label><?php endforeach; ?></fieldset>
         <?php endif; ?>
       <?php endif; ?>

@@ -126,6 +126,44 @@ final class ImportTest extends DbTestCase
         $this->assertSame(2026, ShiftSheet::year(11, 'x.csv', '2026-12-10'));
     }
 
+    /** Excel の総合シフト：同じ月のタブはシートの名前で分ける（消し合わない）。日付の書式の見出しも読む。日が読めないタブは前のシフトを消さない */
+    public function testShiftWorkbookKeepsEachTab(): void
+    {
+        $py = <<<'PY'
+import sys, datetime, openpyxl
+wb = openpyxl.Workbook()
+wb.remove(wb.active)
+for name, dated, person, store in [('12月', False, '岡 陸', 'ビック立川'), ('12月（帯）', True, '西田 翔', 'ヤマダ春日部'), ('12月（空）', None, '森 奏', 'コジマ宇都宮')]:
+    ws = wb.create_sheet(name)
+    ws.append(['12月'] + [''] * 36)
+    head = ['従業員名', '', '', '', '', '']
+    for d in range(1, 32):
+        if dated:
+            head.append(datetime.datetime(2026, 12, d))
+        else:
+            head.append(d if dated is False else '')
+    ws.append(head)
+    if dated:
+        for c in ws[2][6:]:
+            c.number_format = 'd'
+    ws.append([person, 'docomo', 'フロンチャー', '', '', ''] + ['', '', store, store] + [''] * 27)
+wb.save(sys.argv[1])
+PY;
+        $path = $this->tmp . '/shift.bin';
+        exec(implode(' ', array_map('escapeshellarg', [(string) \App\Config::get('python'), '-c', $py, $path])) . ' 2>&1', $o, $rc);
+        $this->assertSame(0, $rc, implode("\n", $o));
+        $r = Importer::import('総合シフト 2026.xlsx', (string) file_get_contents($path));
+        $this->assertSame(4, $r['rows']);
+        $this->assertStringContainsString('前のシフトはそのまま', implode("\n", $r['notes']));
+        $tabs = Db::all('SELECT tab, the_date, raw_name FROM shift_entries WHERE current = 1 ORDER BY tab, the_date');
+        $this->assertSame([
+            ['tab' => '12月', 'the_date' => '2026-12-03', 'raw_name' => '岡 陸'],
+            ['tab' => '12月', 'the_date' => '2026-12-04', 'raw_name' => '岡 陸'],
+            ['tab' => '12月（帯）', 'the_date' => '2026-12-03', 'raw_name' => '西田 翔'],
+            ['tab' => '12月（帯）', 'the_date' => '2026-12-04', 'raw_name' => '西田 翔'],
+        ], $tabs);
+    }
+
     public function testWeekNames(): void
     {
         $this->assertSame('2026-12-1', Week::key('2026-12-03'));

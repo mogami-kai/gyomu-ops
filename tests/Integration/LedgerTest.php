@@ -48,6 +48,32 @@ final class LedgerTest extends DbTestCase
         $this->assertSame(['person_id' => $id, 'reason' => 'alias'], Ledger::resolve('上田そら', null, 'shift'));
     }
 
+    /** 誤った照合を取り消す：その表記で結んだシフト・申請・メールを外し、照合待ちに戻す。正しい人に照合し直せる */
+    public function testWrongMatchCanBeUndone(): void
+    {
+        $mori = Ledger::add('森 奏');
+        $endo = Ledger::add('遠藤 拓');
+        $imp = Db::insert('INSERT INTO imports (kind, file_name, sha256) VALUES ("shift", "b.bin", REPEAT("b", 64))');
+        Db::exec('INSERT INTO shift_entries (import_id, store, the_date, raw_name, name_key) VALUES (?, "長野店", "2026-12-03", "えんどう", ?)', [$imp, Ledger::key('えんどう')]);
+        Ledger::resolve('えんどう', null, 'shift');
+        Ledger::linkAlias($mori, 'えんどう');
+        $this->assertSame(['person_id' => $mori, 'reason' => 'alias'], Ledger::resolve('えんどう', 'endo@example.com', 'form'));
+        $this->assertSame($mori, Ledger::byEmail('endo@example.com'));
+        Db::exec("INSERT INTO form_responses (form, response_id, email, submitted_at, answers, name_key, person_id) VALUES ('travel', 'e1', 'endo@example.com', NOW(), '{}', ?, ?)", [Ledger::key('えんどう'), $mori]);
+        $this->assertSame([['raw' => 'えんどう', 'name' => '森 奏']], array_map(fn($a) => ['raw' => $a['raw'], 'name' => $a['name']], Ledger::aliases()));
+
+        $this->assertSame(['raw' => 'えんどう', 'name' => '森 奏'], Ledger::unlinkAlias(Ledger::key('えんどう')));
+        $this->assertNull(Db::value('SELECT person_id FROM shift_entries'));
+        $this->assertNull(Db::value("SELECT person_id FROM form_responses WHERE response_id = 'e1'"));
+        $this->assertNull(Ledger::byEmail('endo@example.com'), '照合で覚えたメールも外す');
+        $this->assertSame('undone', Db::value('SELECT reason FROM unlinked_names WHERE name_key = ?', [Ledger::key('えんどう')]));
+        $this->assertSame([], Ledger::aliases());
+
+        Ledger::linkAlias($endo, 'えんどう');
+        $this->assertSame($endo, (int) Db::value('SELECT person_id FROM shift_entries'));
+        $this->assertSame($endo, (int) Db::value("SELECT person_id FROM form_responses WHERE response_id = 'e1'"));
+    }
+
     public function testEmailAndNamePointingToDifferentPeopleStops(): void
     {
         $a = Ledger::add('石井 瑞穂');

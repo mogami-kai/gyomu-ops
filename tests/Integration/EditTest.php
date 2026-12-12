@@ -68,6 +68,55 @@ final class EditTest extends DbTestCase
 
         Edit::save(self::P, $this->id('青木 健'), $this->form('青木 健', ['rail' => '']), false);
         $this->assertSame(3200, $this->line('青木 健')['rail'], '空にすると申請の値に戻る');
+        $this->assertSame(['電車', '3000', '申請の値に戻す'], array_values(Db::one('SELECT what, before_value, after_value FROM change_log ORDER BY id DESC LIMIT 1')), '戻したことも記録に残す');
+    }
+
+    /** 二人が同じ行を開いて、後から保存した人は断る（先の人の修正を黙って消さない）。途中で断った保存は何も残さない */
+    public function testSecondEditorDoesNotOverwriteTheFirst(): void
+    {
+        $this->travel('t1', '川口 悠', self::SM);
+        $v = Edit::version($this->line('川口 悠'));
+        $a = $this->form('川口 悠', ['rail' => '1500', 'v' => $v]);
+        $b = $this->form('川口 悠', ['bus' => '200', 'v' => $v]);
+        $this->assertTrue(Edit::save(self::P, $this->id('川口 悠'), $a)['approved']);
+        try {
+            Edit::save(self::P, $this->id('川口 悠'), $b);
+            $this->fail('後から保存した人を断る');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('ほかの人が直しています', $e->getMessage());
+        }
+        $this->assertSame([1500, 0], [$this->line('川口 悠')['rail'], $this->line('川口 悠')['bus']]);
+
+        $before = (int) Db::value('SELECT COUNT(*) FROM change_log');
+        try {
+            Edit::save(self::P, $this->id('川口 悠'), $this->form('川口 悠', ['rail' => '1600', 'move' => 'あとで']));
+            $this->fail('読めない移動時間は断る');
+        } catch (\InvalidArgumentException) {
+        }
+        $this->assertSame([1500, $before], [$this->line('川口 悠')['rail'], (int) Db::value('SELECT COUNT(*) FROM change_log')], '断ったときは電車の額も記録も残さない');
+    }
+
+    /** 同じ週に2回送った人：古い方を選ぶと、その申請の数で承認する（画面に出ていた新しい方の数を事務の入力にしない）。あとから選び直せる */
+    public function testPickingTheOlderSubmissionUsesItsNumbers(): void
+    {
+        $this->travel('t1', '石井 瑞穂', self::SM, ['出勤した日数' => '4', '電車の合計' => '4000']);
+        FormInbox::accept(['form' => 'travel', 'response_id' => 't2', 'email' => null, 'submitted_at' => '2026-12-08 10:00:00', 'answers' => [
+            '名前' => '石井 瑞穂', '案件先' => 'フロンチャー', '稼働店舗' => self::SM, '稼働開始日' => '2026-12-03', '稼働終了日' => '2026-12-05',
+            '出勤した日数' => '3', '役割' => 'キャッチ', '起点（自宅の最寄り駅）' => 'A駅', '終点（店の最寄り駅）' => 'B駅', '片道の運賃（電車＋バス）' => '500',
+            '電車の合計' => '3000', 'バスの合計' => '0', 'タクシーの合計' => '0', '新幹線・特急・有料道路などの合計' => '0', 'ホテルに泊まりましたか' => '泊まっていない']]);
+        $l = $this->line('石井 瑞穂');
+        $this->assertSame([3, 3000, 't2'], [$l['days'], $l['rail'], $l['form']['response_id']], '初めは新しい方');
+
+        $r = Edit::save(self::P, $this->id('石井 瑞穂'), $this->form('石井 瑞穂', ['response_id' => 't1']));
+        $this->assertTrue($r['approved'], $r['msg']);
+        $l = $this->line('石井 瑞穂');
+        $this->assertSame([4, 4000, 'クローザー', 't1'], [$l['days'], $l['rail'], $l['role'], $l['form']['response_id']]);
+        $this->assertSame([], Db::all('SELECT item FROM claim_fills'), '前の申請の数は事務の入力にしない');
+
+        $this->assertNotSame([], $l['cands'], '選んだあとも選び直せる');
+        Edit::save(self::P, $this->id('石井 瑞穂'), $this->form('石井 瑞穂', ['response_id' => 't2', 'rail' => '2900']));
+        $l = $this->line('石井 瑞穂');
+        $this->assertSame([3, 2900, 't2'], [$l['days'], $l['rail'], $l['form']['response_id']], '選び直しと一緒に変えた数は残る');
     }
 
     public function testRowWithDefectsIsSavedButNotApproved(): void
@@ -78,6 +127,12 @@ final class EditTest extends DbTestCase
         $this->assertStringContainsString('区間未入力', $r['msg']);
         $this->assertNull($this->line('岡 陸')['mark']);
         $this->assertSame(200, $this->line('岡 陸')['bus'], '数は保存する');
+
+        $r = Edit::save(self::P, $this->id('岡 陸'), $this->form('岡 陸', ['origin' => '立川', 'dest' => 'B駅']));
+        $this->assertTrue($r['approved'], '起点を事務が入れれば承認できる：' . $r['msg']);
+        $l = $this->line('岡 陸');
+        $this->assertSame(['立川', 'B駅'], [$l['origin'], $l['dest']]);
+        $this->assertSame(['origin' => '立川'], array_column(Db::all("SELECT item, value FROM claim_fills WHERE item IN ('origin', 'dest')"), 'value', 'item'), '変えていない終点は残さない');
     }
 
     public function testKanshinetsuHotelNeedsTheHotelName(): void

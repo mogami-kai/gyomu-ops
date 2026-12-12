@@ -377,6 +377,8 @@
       const t = e.target;
       if (t.classList.contains('pick')) bar();
       if (t.matches('.fpick input[type=file]')) { const l = t.closest('.fpick'); l.classList.toggle('on', t.files.length > 0); l.firstChild.textContent = t.files.length ? '画像 ✓' : '画像'; }
+      // 出力の枠（ひな形から作る）の中の「様式を登録」：選んだら送る（app.js は読み込み時にある物にしか付かない）
+      if (t.matches('#dr input[type=file][data-submit]') && t.files.length) t.form.requestSubmit();
       if (t.id === 'pickAll') { for (const c of $$('.pick')) if (!c.closest('.row').hidden) c.checked = t.checked; bar(); }
     });
     document.addEventListener('keydown', (e) => {

@@ -426,6 +426,11 @@ final class Claims
         if (isset($l['toll']) && $l['toll'] !== null) {
             $l['toll'] = min((int) $l['toll'], (int) $l['express']);
         }
+        foreach (['origin', 'dest'] as $k) {
+            if (($f[$k] ?? '') !== '') {
+                $l[$k] = (string) $f[$k];
+            }
+        }
         if (($f['nights'] ?? '') !== '') {
             $l['nights'] = (int) $f['nights'];
         }

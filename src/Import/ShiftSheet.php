@@ -5,9 +5,10 @@ namespace App\Import;
 
 use App\Db;
 use App\People\Ledger;
+use App\Web\UserError;
 
 /**
- * 総合シフトの1タブを CSV にした物（Google の「ダウンロード → CSV」は開いているタブだけ）。
+ * 総合シフトの1タブを CSV にした物（Google の「ダウンロード → CSV」は開いているタブだけ）か、Excel にした物（タブごとに読む）。
  *  1行目：A「12月」・G〜 曜日／2行目：A「従業員名」・G〜 1〜31／その下：区分の行（A だけ）と人の行（A 名前・F フルネーム・日のマスに店の呼び名）
  * 色（希望休など）は CSV に出ないので読まない。「？」「埋めて」「調整」が入ったマスは調整中として、経費には使わない。
  * 新しい取り込みは、同じ月・同じタブの前の物を置き換える。
@@ -26,13 +27,21 @@ final class ShiftSheet
     {
         $month = (int) (\Normalizer::normalize(trim((string) $t['header'][0]), \Normalizer::FORM_KC) ?: '0');
         $year = self::year($month, $fileName, $today ?? date('Y-m-d'));
-        $tab = self::tab($fileName, $month);
+        $tab = self::tab($fileName, $month, (string) ($t['sheet'] ?? ''));
         $days = [];
         foreach ($t['rows'][0]['cells'] as $i => $v) {
             $v = trim((string) $v);
+            // Excel で日付の書式にしたセルは「2026/12/01」で読まれる
+            if ($i >= 5 && preg_match('#^(\d{4})[/-](\d{1,2})[/-](\d{1,2})#', $v, $m) && (int) $m[2] === $month) {
+                $year = (int) $m[1];
+                $v = $m[3];
+            }
             if ($i >= 5 && preg_match('/^\d{1,2}$/', $v) && checkdate($month, (int) $v, $year)) {
                 $days[$i] = sprintf('%04d-%02d-%02d', $year, $month, (int) $v);
             }
+        }
+        if ($days === []) {
+            throw new UserError('「' . $fileName . '」の2行目に日にち（1〜31）が見つからないため、取り込みませんでした（前のシフトはそのまま）');
         }
         $from = sprintf('%04d-%02d-01', $year, $month);
         $to = date('Y-m-t', strtotime($from));
@@ -82,9 +91,6 @@ final class ShiftSheet
             }
         }
         $changed = count(array_diff_assoc($new, $old)) + count(array_diff_key($old, $new));
-        if ($days === []) {
-            $notes[] = '2行目に日にち（1〜31）が見つかりませんでした';
-        }
         return ['rows' => $n, 'changed' => $changed, 'unlinked' => count($unlinked), 'notes' => $notes, 'from' => $from, 'to' => $to];
     }
 
@@ -95,11 +101,11 @@ final class ShiftSheet
         return trim((string) preg_replace('/[\s\x{3000}]+/u', ' ', $s));
     }
 
-    /** ファイル名「総合シフト - 12月（帯）.csv」のタブの名前。無ければ「12月」 */
-    public static function tab(string $fileName, int $month): string
+    /** タブの名前：Excel はシートの名前、CSV はファイル名「総合シフト - 12月（帯）.csv」から。無ければ「12月」 */
+    public static function tab(string $fileName, int $month, string $sheet = ''): string
     {
         $base = (string) preg_replace(['/\.csv$/i', '/\s*[\(（]\d+[\)）]$/u'], '', basename($fileName));
-        $part = str_contains($base, ' - ') ? substr($base, strrpos($base, ' - ') + 3) : '';
+        $part = $sheet !== '' ? $sheet : (str_contains($base, ' - ') ? substr($base, strrpos($base, ' - ') + 3) : '');
         $part = \App\Util\Text::trim($part);
         $norm = \Normalizer::normalize($part, \Normalizer::FORM_KC) ?: $part;
         return $part !== '' && str_contains($norm, $month . '月') ? mb_substr($part, 0, 60) : $month . '月';

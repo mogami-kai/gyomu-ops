@@ -8,26 +8,34 @@ use App\Db;
 use App\Import\Importer;
 use App\Web\Http;
 use App\Web\UserError;
-use App\Web\View;
 
 /** 取り込み：シフトークの CSV・関信越スタッフ情報・総合シフトの CSV を置く */
 final class Imports
 {
+    /** 取り込みの画面はやめた（どの画面でも上の「取り込む」から置ける）。前のリンクは経費へ */
     public static function index(): void
     {
-        $rows = Db::all('SELECT * FROM imports ORDER BY id DESC LIMIT 40');
-        foreach ($rows as &$r) {
-            $r['summary'] = json_decode((string) $r['summary'], true) ?: [];
-            $r['label'] = Importer::label($r['kind']);
+        Http::redirect('/prep' . (preg_match('/^\d{4}-\d{2}$/', Http::query('m')) ? '?m=' . Http::query('m') : ''));
+    }
+
+    /** 上の帯の「LINE 更新」：Mac に取り込みを頼む */
+    public static function lineAsk(): void
+    {
+        $r = \App\Import\LineAsk::ask(isset(\App\Web\Auth::user()['id']) ? (int) \App\Web\Auth::user()['id'] : null);
+        if (Http::post('js') === '1') {
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode(['ok' => true] + \App\Import\LineAsk::state(), JSON_UNESCAPED_UNICODE);
+            return;
         }
-        unset($r);
-        $f = Flow::data();
-        $dups = count(array_filter($f['d']['entries'], fn($e) => $e['line'] !== null && $e['line']['cands'] !== [] && !$e['line']['picked'] && preg_grep('/^同じ週・同じ店の申請が/u', $e['line']['soft'])));
-        $areaUnknown = count(array_filter($f['d']['entries'], fn($e) => $e['area'] === \App\Expense\Store::UNKNOWN));
-        View::page('データ取り込み', 'imports', $f + [
-            'rows' => $rows, 'std' => true, 'src' => \App\Expense\Sources::month($f['m']),
-            'waiting' => ['names' => (int) Db::value('SELECT COUNT(*) FROM unlinked_names'), 'dups' => $dups, 'area' => $areaUnknown],
-        ], 'imports');
+        Http::flash('ok', $r['new'] ? 'LINE の取り込みを Mac に頼みました。1分以内に始まり、数分で届きます' : 'もう頼んであります（' . date('G:i', strtotime($r['at'])) . '）。届くまで待ってください');
+        Http::back();
+    }
+
+    /** 上の帯のボタンの様子（頼んだあと、届くまで画面が見に来る） */
+    public static function lineState(): void
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode(\App\Import\LineAsk::state(), JSON_UNESCAPED_UNICODE);
     }
 
     public static function upload(): void
@@ -61,7 +69,8 @@ final class Imports
                 Http::flash('error', $e->getMessage());
             }
         }
-        Http::redirect('/imports' . (preg_match('/^\d{4}-\d{2}$/', Http::post('m')) ? '?m=' . Http::post('m') : ''));
+        $back = Http::post('back');
+        Http::redirect(preg_match('#^/(?!/)[A-Za-z0-9/_?=&%.\-]*$#', $back) && !str_starts_with($back, '/imports') ? $back : '/prep');
     }
 
     /** フォームで届いた写真・PDF を見る（領収書・請求書） */

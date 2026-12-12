@@ -24,15 +24,15 @@ final class Home
         $todo = [];
 
         if (($ln = View::lineStale()) !== null) {
-            $todo[] = ['取り込み', 'LINE が ' . $ln . ' から届いていない。Mac の30分おきの取り込み（every30）を動かす', '/imports?m=' . substr($today, 0, 7), '見る', 'bad'];
+            $todo[] = ['取り込み', 'LINE が ' . $ln . ' から届いていない。上の「LINE」を押す（押しても止まっているなら Mac の30分おきの取り込みを動かす）', '#line', 'LINE 更新', 'bad'];
         }
         $st = Db::value("SELECT MAX(created_at) FROM imports WHERE kind LIKE 'shiftalk%'");
         if ($st === null || strtotime((string) $st) < strtotime('-1 day')) {
-            $todo[] = ['取り込み', 'シフトークを取り込む' . ($st ? '（前は ' . date('n/j', strtotime((string) $st)) . '）' : ''), '/imports?m=' . substr($today, 0, 7), '取り込む', 'warn'];
+            $todo[] = ['取り込み', 'シフトークを取り込む' . ($st ? '（前は ' . date('n/j', strtotime((string) $st)) . '）' : ''), '#imp', '取り込む', 'warn'];
         }
         $sh = Db::value("SELECT MAX(created_at) FROM imports WHERE kind = 'shift'");
         if ($sh === null || strtotime((string) $sh) < strtotime('-3 days')) {
-            $todo[] = ['取り込み', '総合シフトを取り込む' . ($sh ? '（前は ' . date('n/j', strtotime((string) $sh)) . '）' : ''), '/imports?m=' . substr($today, 0, 7), '取り込む', 'info'];
+            $todo[] = ['取り込み', '総合シフトを取り込む' . ($sh ? '（前は ' . date('n/j', strtotime((string) $sh)) . '）' : ''), '#imp', '取り込む', 'info'];
         }
         $un = (int) Db::value('SELECT COUNT(*) FROM unlinked_names');
         if ($un > 0) {
@@ -96,7 +96,7 @@ final class Home
                 if ($d['state'] === 'submitted') {
                     $r = json_decode((string) Db::value('SELECT report FROM outputs WHERE id = ?', [$d['id']]), true) ?: [];
                     if (isset($r['sig']) && $r['sig'] !== \App\Output\Due::sig(\App\Output\Due::lines($d['kind'], $d['period'], $d['sep'], $today))) {
-                        $todo[] = ['ファイル', '出したあとに申請が変わった：' . $d['label'] . '（作り直して出し直す）', '/files?m=' . $m . '#hist', '見る', 'bad'];
+                        $todo[] = ['ファイル', '出したあとに申請が変わった：' . $d['label'] . '（作り直して出し直す）', Files::back($m, 'hist'), '見る', 'bad'];
                     }
                     continue;
                 }
@@ -122,7 +122,7 @@ final class Home
                 $late = $today > $dl;
                 $text = $name . ['none' => 'を作る', 'draft' => 'が下書きのまま', 'made' => '：出したら印をつける'][$d['state']]
                     . '（' . ($late ? '遅れ・' : '') . $when . '）';
-                $todo[] = ['ファイル', $text, '/files?m=' . $m . ($d['id'] ? '#o' . $d['id'] : ''), $d['state'] === 'none' ? '作る' : '見る',
+                $todo[] = ['ファイル', $text, Files::back($m), $d['state'] === 'none' ? '作る' : '見る',
                     $d['state'] === 'made' ? 'ok' : ($today >= $dl || $d['state'] === 'draft' ? 'bad' : 'warn')];
             }
         }

@@ -10,27 +10,35 @@ use App\Expense\Week;
 use App\Output\Builder;
 use App\Web\Http;
 use App\Web\UserError;
-use App\Web\View;
 
-/** 提出ファイル：作る・中身の確かめ・ダウンロード・出した印。版はすべて残す */
+/** 提出ファイル（経費の画面の「出力」）：作る・中身の確かめ・ダウンロード・出した印。版はすべて残す */
 final class Files
 {
+    /** 提出ファイルの画面はやめた（経費の画面の「出力」から作る・落とす）。前のリンクは経費の出力へ */
     public static function index(): void
     {
-        $f = Flow::data();
+        $m = Http::query('m');
+        Http::redirect(self::back(preg_match('/^\d{4}-\d{2}$/', $m) ? $m : date('Y-m')));
+    }
+
+    /** 経費の画面で「出力」を開いた所へ戻る（key があればそのファイルの中身） */
+    public static function back(string $ym, string $key = '1'): string
+    {
+        return '/prep?m=' . $ym . '&out=' . rawurlencode($key);
+    }
+
+    /** 経費の画面の「出力」に出す物：作ったファイル（前の版も）・単発契約の店・先方の費用報告書の表 */
+    public static function data(string $ym): array
+    {
         $book = \App\Output\Templates::state('kanshinetsu_report') + ['month' => \App\Output\Templates::month('kanshinetsu_report')];
         $outs = Db::all("SELECT * FROM outputs WHERE kind <> 'kw' ORDER BY id DESC LIMIT 60");
         foreach ($outs as &$o) {
             $o['report'] = json_decode((string) $o['report'], true) ?: [];
             $o['version'] = count(array_filter(Builder::versions($o['kind'], $o['period'], $o['report']['label'] ?? null), fn($v) => (int) $v['id'] <= (int) $o['id']));
             $o['label'] = ($o['kind'] === 'kr' ? ($o['report']['name'] ?? Week::partLabel($o['period'])) . 'まで' : (int) substr($o['period'], 5, 2) . '月') . (isset($o['report']['label']) ? ' ' . $o['report']['label'] : '');
-            $o['message'] = Builder::message(array_replace($o, ['report' => json_encode($o['report'])]));
         }
         unset($o);
-        View::page('提出ファイル', 'files', $f + [
-            'std' => true, 'outs' => $outs, 'groups' => Separate::groups($f['m']), 'book' => $book,
-            'due' => \App\Output\Due::month($f['m'], $f['d']['entries'], $f['d']['weeks'], date('Y-m-d'), (bool) $book['ok']),
-        ], 'files');
+        return ['outs' => $outs, 'groups' => Separate::groups($ym), 'book' => $book];
     }
 
     /** その月に出すファイル：終わった週の関信越 費用報告書（関信越の行がある週だけ）＋ 月の2つ。state は none / draft / made / submitted */
@@ -76,7 +84,7 @@ final class Files
         }
         $n = Separate::save($m, $pick);
         Http::flash('ok', $n ? '別ファイルにする店を決めました。作ってあったファイルは作り直してください' : '変わりはありません');
-        Http::redirect('/files?m=' . $m . '#sep');
+        Http::redirect(self::back($m, 'sep'));
     }
 
     public static function build(): void
@@ -94,13 +102,15 @@ final class Files
         $ym = $kind === 'kr' ? Week::part($period)[1] : $period;
         $d = \App\Expense\Prep::month($ym, date('Y-m-d'));
         $open = [];
+        $key = '1';
         foreach (\App\Output\Due::month($ym, $d['entries'], $d['weeks'], date('Y-m-d'), (bool) \App\Output\Templates::state('kanshinetsu_report')['ok']) as $x) {
             if ($x['kind'] === $kind && $x['period'] === $period) {
                 $fix = array_filter($x['why'], fn($w) => in_array($w[1], ['ng', 'area', 'book'], true));
                 if ($fix !== []) {
-                    throw new UserError('まだ作れません：' . implode('・', array_column($fix, 0)) . '。提出前整理で直してから作ってください');
+                    throw new UserError('まだ作れません：' . implode('・', array_column($fix, 0)) . '。一覧で直してから作ってください');
                 }
                 $open = $x['open'];
+                $key = $x['key'];
             }
         }
         $before = (int) Db::value('SELECT COALESCE(MAX(id), 0) FROM outputs');
@@ -115,7 +125,7 @@ final class Files
                 . ($open !== [] ? '（確認待ちのまま ' . count($open) . '件：' . implode('・', $open) . '）' : '')
                 . ($also !== [] ? '。単発契約の店の別ファイル「' . implode('」「', $also) . '」も作りました' : ''));
         }
-        Http::redirect('/files?m=' . $ym . '#o' . $id);
+        Http::redirect(self::back($ym, $key));
     }
 
     /** その月の先方の費用報告書を置く（月が替わると先方から届く。事務が置き直す） */
@@ -128,7 +138,7 @@ final class Files
         \App\Output\Templates::put('kanshinetsu_report', (string) $f['tmp_name']);
         $m = \App\Output\Templates::month('kanshinetsu_report');
         Http::flash('ok', '費用報告書' . ($m !== null ? '（' . $m . '月の表）' : '') . 'を置きました。次に作るときから使います');
-        Http::redirect('/files' . (preg_match('/^\d{4}-\d{2}$/', Http::post('m')) ? '?m=' . Http::post('m') : ''));
+        Http::redirect(self::back(preg_match('/^\d{4}-\d{2}$/', Http::post('m')) ? Http::post('m') : date('Y-m')));
     }
 
     private static function find(string $id): array
@@ -178,6 +188,6 @@ final class Files
         }
         Db::exec('UPDATE outputs SET submitted_at = ? WHERE id = ?', [$o['submitted_at'] === null ? date('Y-m-d H:i:s') : null, (int) $id]);
         Http::flash('ok', $o['submitted_at'] === null ? '「' . $o['file_name'] . '」を出した印をつけました' : '出した印を外しました');
-        Http::redirect('/files?m=' . ($o['kind'] === 'kr' ? Week::part($o['period'])[1] : $o['period']) . '#o' . (int) $id);
+        Http::redirect(self::back($o['kind'] === 'kr' ? Week::part($o['period'])[1] : $o['period']));
     }
 }

@@ -22,7 +22,7 @@
   <?php foreach (View::MENU as [$label, $entry, $items]): if (in_array($items[0][2], View::ADMIN, true)) continue; $cur = in_array($tab, array_column($items, 2), true); ?>
     <div class="cat<?= $cur ? ' cur' : '' ?>">
       <a class="cat-h" href="<?= h($entry) ?>"<?= $cur ? ' aria-current="true"' : '' ?>><?= h($label) ?></a>
-      <?php if (count($items) > 1): ?><div class="cat-sub"><?php foreach ($items as $i): ?><a href="<?= h(View::subHref($i, $tab)) ?>"<?= $tab === $i[2] ? ' aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; ?></div><?php endif; ?>
+      <?php if (count($items) > 1): ?><div class="cat-sub"><?php foreach ($items as $i): ?><a href="<?= h($i[0]) ?>"<?= $tab === $i[2] ? ' aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; ?></div><?php endif; ?>
     </div>
   <?php endforeach; ?>
     <div class="grp me<?= in_array($tab, View::ADMIN, true) ? ' cur' : '' ?>">
@@ -35,14 +35,18 @@
     </div>
   </nav>
   <span class="fresh"><?= h($freshness) ?></span>
+  <div class="hact">
+    <?php if (Auth::can('edit')): ?>
+    <form method="post" action="/imports" enctype="multipart/form-data" id="imp"><?= csrf_field() ?><input type="hidden" name="back" value="<?= h((string) ($_SERVER['REQUEST_URI'] ?? '/')) ?>"><label class="hbtn" title="Excel・CSV・LINE のトーク履歴を置く（いくつでも。種類はアプリが見分ける。同じファイルを何度入れても重ならない。画面にドラッグしても入る）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 4.5 5.3 9.7a1.4 1.4 0 0 0 2 2l5.4-5.4a2.8 2.8 0 0 0-4-4L3.3 7.7a4.2 4.2 0 0 0 6 6l4.2-4.2"/></svg><span class="w">取り込む</span><input type="file" name="files[]" multiple hidden data-submit></label></form>
+    <?php endif; ?>
+    <?php $ls = \App\Import\LineAsk::state(); ?>
+    <form method="post" action="/line/ask" id="lask"><?= csrf_field() ?><button class="hbtn line <?= h($ls['st']) ?>" title="<?= h($ls['title']) ?>"<?= $ls['st'] === 'wait' || !Auth::can('edit') ? ' disabled' : '' ?>><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg><span class="w"><?= h($ls['word']) ?></span></button></form>
+  </div>
   <?php endif; ?>
 </header>
 <main>
 <?php $cat = $bare ? null : View::category($tab); if ($cat !== null && count($cat[2]) > 1): ?>
-<nav class="ftabs subnav" aria-label="<?= h($cat[0]) ?>"><?php foreach ($cat[2] as $i): ?><a href="<?= h(View::subHref($i, $tab)) ?>"<?= $tab === $i[2] ? ' aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; ?></nav>
-<?php endif; ?>
-<?php if (!empty($lineStale)): ?>
-  <div class="flash error stale" role="alert">LINE が <?= h($lineStale) ?> から届いていません（Mac の30分おきの取り込みが止まっている）。止まっている間は、未提出と「実施報告が無い日」が正しく出ません。</div>
+<nav class="ftabs subnav" aria-label="<?= h($cat[0]) ?>"><?php foreach ($cat[2] as $i): ?><a href="<?= h($i[0]) ?>"<?= $tab === $i[2] ? ' aria-current="page"' : '' ?>><?= h($i[1]) ?></a><?php endforeach; ?></nav>
 <?php endif; ?>
 <?php foreach ($flash as $f): ?>
   <div class="flash <?= $f['type'] === 'error' ? 'error' : 'ok' ?>" role="<?= $f['type'] === 'error' ? 'alert' : 'status' ?>"><?= h($f['message']) ?>

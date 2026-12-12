@@ -13,7 +13,7 @@ use App\Web\Http;
 use App\Web\UserError;
 use App\Web\View;
 
-/** 提出前整理：月の申請を交通費と宿泊費に分けて見て、未提出・不備をその場で直す */
+/** 経費：月の申請を交通費と宿泊費に分けて1行ずつ見て、未提出・不備をその場で直す。出力（3つのファイル）もここから */
 final class Prep
 {
     public static function index(): void
@@ -21,13 +21,15 @@ final class Prep
         $f = Flow::data();
         $periods = array_column($f['d']['weeks'], 'period');
         $book = (bool) \App\Output\Templates::state('kanshinetsu_report')['ok'];
-        View::page('提出前整理', 'prep', $f + [
+        $all = \App\Output\Due::month($f['m'], $f['d']['entries'], $f['d']['weeks'], date('Y-m-d'), $book);
+        View::page('経費', 'prep', $f + Files::data($f['m']) + [
             'std' => true,
-            'names_at' => \App\Import\LineNames::latest(),
+            'out' => $all,
+            'outOpen' => preg_match('/^(1|sep|book|hist|[a-z]{2}-[0-9a-f]{8})$/', Http::query('out')) ? Http::query('out') : '',
             'reminded' => P::reminded($periods),
             'log' => ChangeLog::forWeeks($periods),
             'view' => Http::query('v') === 'hotel' ? 'hotel' : 'travel',
-            'due' => array_values(array_filter(\App\Output\Due::month($f['m'], $f['d']['entries'], $f['d']['weeks'], date('Y-m-d'), $book), fn($x) => $x['kind'] !== 'ss')),
+            'due' => array_values(array_filter($all, fn($x) => $x['kind'] !== 'ss')),
         ], 'prep');
     }
 

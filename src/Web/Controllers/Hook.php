@@ -67,7 +67,13 @@ final class Hook
             if (!is_array($p)) {
                 throw new FormRejected(400, 'JSON が読めません');
             }
+            if (isset($p['poll'])) {
+                // Mac が1分おきに見に来る：画面で「LINE 更新」が押されていれば頼みを返す
+                echo json_encode(['ok' => true, 'ask' => \App\Import\LineAsk::poll(is_array($p['poll']) ? $p['poll'] : [])], JSON_UNESCAPED_UNICODE);
+                return;
+            }
             $r = self::acceptLine($p);
+            \App\Import\LineAsk::done();
             Db::exec('INSERT INTO events (ip, action, detail) VALUES (?, ?, ?)', [(string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'line', json_encode($r)]);
             echo json_encode(['ok' => true] + $r, JSON_UNESCAPED_UNICODE);
         } catch (FormRejected $e) {

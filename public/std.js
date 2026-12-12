@@ -4,13 +4,13 @@
   const csrf = () => $('input[name="_csrf"]')?.value || '';
   const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
 
-  // 提出管理：月を変えたら同じタブのまま（地域は持ち回る）
+  // 経費：月を変えたら同じ画面のまま（地域は持ち回る）
   $('#month')?.addEventListener('change', (e) => {
     const s = e.target;
     location.href = `${s.dataset.month}?m=${encodeURIComponent(s.value)}${s.dataset.area ? '&area=' + encodeURIComponent(s.dataset.area) : ''}`;
   });
 
-  // 右から開く明細（提出前整理・提出ファイル）
+  // 右から開く明細（経費の行・出力）
   let cur = null;
   let opener = null;
   const dr = $('#dr');
@@ -70,36 +70,30 @@
       $('#lHotel').hidden = F.view !== 'hotel';
       for (const b of $$('button[data-view]', prep)) b.setAttribute('aria-selected', String(b.dataset.view === F.view));
       for (const b of $$('.chips button')) b.setAttribute('aria-pressed', String(b.dataset.st === F.st && !F.file));
-      for (const b of $$('.ostop')) b.setAttribute('aria-pressed', String(b.dataset.file === F.file));
       let n = 0;
-      const people = new Set(); const open = new Set(); const by = { self: new Set(), office: new Set() };
+      const k = { open: 0, unsub: 0, ok: 0, all: 0 };
       const pay = [0, 0, 0];
       for (const r of rows()) {
         const scope = inScope(r);
         const hit = scope && byOk(r) && (F.file ? fileOk(r) : match(r.dataset.st));
         r.hidden = !hit;
         if (hit) n++;
-        if (scope) {
-          people.add(r.dataset.who);
-          if (OPEN.includes(r.dataset.st)) open.add(r.dataset.who);
-          for (const k of ['self', 'office']) if (r.dataset.by === k || r.dataset.by === 'both') by[k].add(r.dataset.who);
-          if (r.dataset.pay) r.dataset.pay.split(',').forEach((v, i) => { pay[i] += Number(v); });
+        if (scope && byOk(r)) {
+          const st = r.dataset.st;
+          k.all++;
+          if (OPEN.includes(st)) k.open++;
+          if (st === 'unsub') k.unsub++;
+          if (st === 'ok' || st === 'done') k.ok++;
         }
+        if (scope && r.dataset.pay) r.dataset.pay.split(',').forEach((v, i) => { pay[i] += Number(v); });
       }
       for (const g of $$('.gh', list())) g.hidden = !rows().some((r) => !r.hidden && r.dataset.week === g.dataset.week);
       for (const v of ['travel', 'hotel']) {
         const c = $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => inScope(r) && want(r)).length;
         $(`[data-cnt="${v}"]`).textContent = c || '';
       }
-      const w = $('#wstat');
-      w.replaceChildren(`対象者 ${people.size}名・要対応 ${open.size}名（`);
-      [['self', '本人に聞く'], ['office', '事務が入れる']].forEach(([k, t], i) => {
-        const b = document.createElement('button');
-        b.type = 'button'; b.className = 'byf'; b.dataset.by = k; b.setAttribute('aria-pressed', String(F.by === k));
-        b.textContent = `${t} ${by[k].size}名`;
-        w.append(...(i ? ['・', b] : [b]));
-      });
-      w.append(`）・確認済 ${people.size - open.size}名`);
+      for (const x of $$('[data-n]', prep)) x.textContent = k[x.dataset.n] ? String(k[x.dataset.n]) : '';
+      $('#fBy').value = F.by;
       const p = $('#payer');
       p.hidden = F.view !== 'hotel';
       $('[data-pay="all"]', p).textContent = yen(pay[0] + pay[1] + pay[2]);
@@ -124,6 +118,13 @@
       const all = rows().map((r) => r.dataset.id);
       const at = all.indexOf(from);
       return ids.find((id) => all.indexOf(id) > at && id !== from) || ids.find((id) => id !== from) || null;
+    };
+    // 出力（3つのファイル）の一覧と、ファイルごとの中身
+    const openTpl = (id) => {
+      const t = document.getElementById(id);
+      if (!t) return false;
+      showDr(t.content.cloneNode(true), id);
+      return true;
     };
     const fill = (id) => {
       const t = document.getElementById(`t-${id}`);
@@ -199,6 +200,7 @@
     };
 
     $('#q').addEventListener('input', (e) => { F.q = e.target.value.trim().toLowerCase(); render(); });
+    $('#fBy').addEventListener('change', (e) => { F.by = e.target.value; if (F.by) { F.st = 'open'; F.file = ''; } render(); });
     $('#fWeek').addEventListener('change', (e) => { F.week = e.target.value; render(); });
     $('#fArea').addEventListener('change', (e) => {
       const u = new URL(location.href);
@@ -219,10 +221,12 @@
         F.st = 'open'; F.by = '';
         const hits = (v) => $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => fileOk(r)).length;
         if (F.file && !hits(F.view) && hits(F.view === 'hotel' ? 'travel' : 'hotel')) { setView(F.view === 'hotel' ? 'travel' : 'hotel'); } else { render(); }
+        closeDr();
         prep.scrollIntoView({ block: 'start', behavior: 'smooth' });
         return;
       }
-      if ((b = t.closest('.byf'))) { F.by = F.by === b.dataset.by ? '' : b.dataset.by; if (F.by) F.st = 'open'; render(); return; }
+      if ((b = t.closest('[data-tpl]'))) { opener = b.closest('#dr') ? opener : b; openTpl(b.dataset.tpl); return; }
+      if ((b = t.closest('[data-sec]'))) { const d = document.getElementById(b.dataset.sec); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } return; }
       if ((b = t.closest('[data-open]'))) { opener = b; fill(b.dataset.open); return; }
       if (t.closest('[data-next]')) { const x = nextOpen(cur); if (x) fill(x); return; }
       if (t.closest('[data-close]') || t.closest('#bd')) { closeDr(); return; }
@@ -243,20 +247,67 @@
     window.addEventListener('hashchange', route);
     render();
     route();
+    const o = prep.dataset.out;
+    if (o) {
+      if (!(/^[a-z]{2}-[0-9a-f]{8}$/.test(o) && openTpl(`c-${o}`))) {
+        openTpl('t-out');
+        const d = o.length > 1 && document.getElementById(`o-${o}`);
+        if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); }
+      }
+      const u = new URL(location.href);
+      u.searchParams.delete('out');
+      history.replaceState(null, '', u.pathname + u.search);
+    }
   }
 
-  // 提出ファイル：作る前の確認を右に開く
-  if ($('#filesPage')) {
-    document.addEventListener('click', (e) => {
-      const t = e.target;
-      let b;
-      if ((b = t.closest('[data-confirm-open]'))) {
-        const tp = document.getElementById(`c-${b.dataset.confirmOpen}`);
-        if (tp) { opener = b; showDr(tp.content.cloneNode(true), b.dataset.confirmOpen); }
-        return;
-      }
-      if (t.closest('[data-close]') || t.closest('#bd')) closeDr();
+  // 上の帯の「取り込む」：画面にファイルを落としても入る。今日やることの「取り込む」も同じ
+  const imp = $('#imp');
+  if (imp) {
+    const fi = $('input[type=file]', imp);
+    document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); document.body.classList.add('dropping'); } });
+    document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+    document.addEventListener('drop', (e) => {
+      document.body.classList.remove('dropping');
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      fi.files = e.dataTransfer.files;
+      imp.requestSubmit();
     });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) closeDr(); });
+    for (const a of $$('a[href="#imp"]')) a.addEventListener('click', (e) => { e.preventDefault(); fi.click(); });
+  }
+
+  // 上の帯の「LINE」：押すと Mac に取り込みを頼む。届くまで20秒おきに様子を見る
+  const lask = $('#lask');
+  if (lask) {
+    const btn = $('button', lask);
+    const show = (st) => {
+      btn.className = `hbtn line ${st.st}`;
+      btn.title = st.title || '';
+      $('.w', btn).textContent = st.word;
+      btn.disabled = st.st === 'wait';
+    };
+    let was = btn.classList.contains('wait');
+    const watch = () => {
+      fetch('/line/state', { credentials: 'same-origin' }).then((r) => r.json()).then((st) => {
+        show(st);
+        if (st.st === 'wait') { was = true; setTimeout(watch, 20000); return; }
+        if (was && st.st === 'ok') {
+          $('.w', btn).textContent = `${st.word}・届いた（押すと画面を新しく）`;
+          btn.disabled = false;
+          btn.dataset.reload = '1';
+        }
+      }).catch(() => setTimeout(watch, 60000));
+    };
+    lask.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (btn.dataset.reload) { location.reload(); return; }
+      const fd = new FormData(lask);
+      fd.append('js', '1');
+      btn.disabled = true;
+      fetch('/line/ask', { method: 'POST', body: fd, credentials: 'same-origin' }).then((r) => r.json()).then((st) => { show(st); was = true; setTimeout(watch, 20000); })
+        .catch(() => { lask.submit(); });
+    });
+    for (const a of $$('a[href="#line"]')) a.addEventListener('click', (e) => { e.preventDefault(); lask.requestSubmit(); });
+    if (was) setTimeout(watch, 20000);
   }
 }

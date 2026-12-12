@@ -1,66 +1,49 @@
 <?php
 use App\Output\Builder;
 use App\Web\Auth;
-use App\Web\Controllers\Flow;
 
+// 経費の画面の「出力」：3つのファイル（関信越 費用報告書・関信越 r6・首都圏 内訳書）を作る・落とす・出した印。中身は右に開く
 $can = Auth::can('edit');
 $yen = static fn($n): string => '<small>¥</small>' . number_format((int) $n);
 $dt = static fn(?string $x): string => $x ? date('n/j G:i', strtotime($x)) : '';
 $ST = ['can' => ['ok', '作成可能'], 'no' => ['ng', '作成不可'], 'made' => ['done', '出力済'], 'sent' => ['ok', '提出済'], 'redo' => ['chk', '要再作成']];
 $areaOf = ['kr' => '関信越', 'km' => '関信越', 'sm' => '首都圏', 'ss' => '首都圏'];
 $rows = array_values(array_filter($due, fn($f) => $area === '' || $areaOf[$f['kind']] === $area));
-$krKey = [];
-foreach ($due as $f) {
-    if ($f['kind'] === 'kr') {
-        $krKey[] = $f['key'];
-    }
-}
-$whyLink = static function (array $w, array $f) use ($m, $area, $krKey): string {
-    $href = match ($w[1]) {
-        'ng' => Flow::url('/prep', $m, $f['kind'] === 'kr' || $f['kind'] === 'km' ? '関信越' : '首都圏'),
-        'area' => Flow::url('/prep', $m, ''),
-        'book' => '#book',
-        'kr' => '#' . (end($krKey) ?: ''),
-        default => null,
-    };
-    return $href === null ? '<span class="why">' . h($w[0]) . '</span>' : '<a class="why" href="' . h($href) . '">' . h($w[0]) . '</a>';
-};
 $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
+$mn = (int) substr($m, 5, 2);
+$short = ['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '首都圏 内訳書', 'ss' => '首都圏 内訳書（単発）'];
 ?>
-<?= \App\Web\View::render('_flow', get_defined_vars()) ?>
-
-<div id="filesPage">
-<div class="shead">
-  <h2 class="sh">提出ファイル</h2>
-  <p class="sub">作る前に中身を確かめる。出力済（作った）と提出済（先方に出した）は別</p>
-</div>
-
-<div class="work">
-  <?php if ($rows === []): ?>
-    <p class="sempty">この月に出すファイルはまだありません。</p>
-  <?php else: ?>
-  <div class="lh f"><span>ファイル</span><span>周期</span><span class="num">税込</span><span>状況</span><span></span></div>
-  <?php foreach ($rows as $f): [$pc, $pw] = $ST[$f['st']]; $v = $f['v']; ?>
-  <div class="row f" id="<?= h($f['key']) ?>">
-    <span class="c-name"><span class="t"><?= h($f['name']) ?></span><span class="sub"><?= h($f['sub']) ?><?= $f['n'] ? '・' . $f['tot']['people'] . '名' : '' ?></span></span>
-    <span class="c-cad sub"><?= h($f['cad']) ?></span>
-    <span class="c-amt num"><?= $f['n'] ? $yen($f['tot']['gross']) : '<span class="dash">—</span>' ?></span>
-    <span class="c-st c-why">
-      <span class="pill <?= $pc ?>"><?= h($pw) ?></span>
-      <?php if ($f['st'] === 'redo'): ?><span class="why"><?= $f['changes'] !== [] ? '作った後に ' . count($f['changes']) . '行変わった・作り直す' : '作った後に申請が変わった・作り直す' ?></span><?php endif; ?>
-      <?php if (in_array($f['st'], ['made', 'sent', 'redo'], true)): ?><span class="sub"><?= h(($v['submitted_at'] !== null ? '提出 ' . $dt($v['submitted_at']) : '出力 ' . $dt($v['made_at'])) . ($f['versions'] > 1 ? '・' . $f['versions'] . '版目' : '')) ?><?= $v['submitted_at'] === null && $f['sent'] !== null ? '・前の版は提出済' . ($f['kind'] === 'kr' ? '' : '（出し直しは訂正版）') : '' ?></span><?php endif; ?>
-      <?php foreach ($f['st'] === 'sent' || $f['st'] === 'made' ? [] : $f['why'] as $w): ?><?= $whyLink($w, $f) ?><?php endforeach; ?>
-      <?php if ($f['kind'] === 'ss'): ?><span class="sub">首都圏と一緒に作成</span><?php endif; ?>
-    </span>
-    <span class="c-op">
-      <button type="button" class="sbtn<?= in_array($f['st'], ['can', 'redo'], true) && $f['can'] ? ' pri' : '' ?>" data-confirm-open="<?= h($f['key']) ?>"><?= match ($f['st']) { 'can' => '確認して作成', 'redo' => '確認して作り直す', default => '中身' } ?></button>
-    </span>
+<template id="t-out">
+  <div class="dh">
+    <div class="tt"><h2 id="drName">出力　<?= $mn ?>月<?= $area !== '' ? '・' . h($area) : '' ?></h2><button type="button" class="x" data-close aria-label="閉じる">×</button></div>
+    <div class="sub">作る → Excel を落とす → 先方に出したら中身で「提出済」</div>
   </div>
-  <?php endforeach; ?>
-  <?php endif; ?>
-</div>
+  <div class="db">
+    <?php if ($rows === []): ?><p class="sub">この月に出すファイルはまだありません。</p><?php else: ?>
+    <div class="otab">
+      <?php foreach ($rows as $f): [$pc, $pw] = $ST[$f['st']]; $v = $f['v']; $stop = $stopOf[$f['key']] ?? 0; $wait = array_values(array_filter($f['why'], fn($w) => !in_array($w[1], ['ng', 'area'], true))); ?>
+      <div class="orow" id="o-<?= h($f['key']) ?>">
+        <span class="c-name"><b><?= h($short[$f['kind']] ?? $f['name']) ?></b><span class="sub"><?= h($f['sub']) ?><?= $f['n'] ? '・' . $f['tot']['people'] . '名・' . $yen($f['tot']['gross']) : '' ?></span></span>
+        <span class="c-st"><span class="pill <?= $pc ?>"><?= h($pw) ?></span>
+          <?php if (!in_array($f['st'], ['made', 'sent'], true)): ?>
+            <?php if ($stop > 0): ?><button type="button" class="ostop" data-file="<?= h($f['key']) ?>">止まっている <?= $stop ?>件</button><?php endif; ?>
+            <?php foreach ($wait as $w): ?><?= $w[1] === 'book' ? '<button type="button" class="why lk" data-sec="o-book">' . h($w[0]) . '</button>' : '<span class="why">' . h($w[0]) . '</span>' ?><?php endforeach; ?>
+          <?php endif; ?>
+          <?php if ($f['st'] === 'redo'): ?><span class="why"><?= $f['changes'] !== [] ? '作った後に ' . count($f['changes']) . '行変わった' : '作った後に申請が変わった' ?></span><?php endif; ?>
+        </span>
+        <span class="c-op">
+          <?php if ($can && $f['kind'] !== 'ss' && $f['can'] && in_array($f['st'], ['can', 'redo'], true)): ?>
+          <form method="post" action="/files/build" class="inl"<?= $f['open'] !== [] ? ' data-confirm="' . h('確認待ちが ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。このまま作ると、ファイルの「確かめること」に入り、確認待ちのまま作った記録が残ります。作りますか？') . '"' : '' ?>><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><button class="sbtn sm pri"><?= $f['st'] === 'redo' ? '作り直す' : '作る' ?></button></form>
+          <?php endif; ?>
+          <?php if ($v !== null): ?><a class="sbtn sm" href="/files/<?= (int) $v['id'] ?>/download" title="<?= h($v['file_name']) ?>">Excel</a><?php endif; ?>
+          <button type="button" class="sbtn sm" data-tpl="c-<?= h($f['key']) ?>">中身</button>
+        </span>
+      </div>
+      <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
 
-<details class="fold" id="sep"<?= $sep !== [] ? ' open' : '' ?>>
+<details class="fold" id="o-sep"<?= $sep !== [] ? ' open' : '' ?>>
   <summary>単発契約の店（首都圏とは別ファイル） <?= count(array_unique(array_column($sep, 'label'))) ?></summary>
   <?php if ($groups === []): ?>
     <p class="sub rules">この月のフォームの申請はまだありません。</p>
@@ -84,7 +67,7 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
   <?php endif; ?>
 </details>
 
-<details class="fold" id="book"<?= $book['ok'] ? '' : ' open' ?>>
+<details class="fold" id="o-book"<?= $book['ok'] ? '' : ' open' ?>>
   <summary>関信越 費用報告書の表（先方から届く） <?= $book['ok'] ? h(($book['month'] ? $book['month'] . '月の表' : '月が読めない表') . ($book['at'] ? '・' . date('n/j', $book['at']) . ' 置いた' : '')) : '<span class="tng">まだ無い</span>' ?></summary>
   <?php if ($can): ?>
   <form method="post" action="/files/book" enctype="multipart/form-data" class="drop rules">
@@ -95,7 +78,7 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
   <?php endif; ?>
 </details>
 
-<details class="fold" id="hist">
+<details class="fold" id="o-hist">
   <summary>作ったファイル（前の版も残る） <?= count($outs) ?></summary>
   <div class="wrap"><table class="tb stack">
     <thead><tr><th>出力</th><th>ファイル</th><th>状況</th><th></th></tr></thead>
@@ -104,23 +87,22 @@ $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
     <?php foreach ($outs as $o): $id = (int) $o['id']; ?>
       <tr id="o<?= $id ?>">
         <td data-l="出力" class="src-at"><?= h($dt($o['made_at'])) ?><span class="sub"><?= (int) $o['version'] ?>版目<?= isset($o['report']['by']) ? '・' . h($o['report']['by']) : '' ?></span><?php if (!empty($o['report']['open'])): ?><span class="sub tchk">確認待ち <?= count($o['report']['open']) ?>件のまま</span><?php endif; ?></td>
-        <td data-l="ファイル"><span class="b"><?= h(Builder::KINDS[$o['kind']] ?? $o['kind']) ?> <?= h($o['label']) ?></span><span class="sub"><?= h($o['file_name']) ?></span></td>
+        <td data-l="ファイル"><span class="b"><?= h(Builder::KINDS[$o['kind']] ?? $o['kind']) ?> <?= h($o['label']) ?></span></td>
         <td data-l="状況"><?= $o['submitted_at'] !== null ? '<span class="pill ok">提出済 ' . h(date('n/j', strtotime($o['submitted_at']))) . '</span>' : ((int) $o['blocked'] ? '<span class="pill ng">下書き（直してから）</span>' : '<span class="pill done">出力済</span>') ?></td>
-        <td data-l="" class="nw"><a class="sbtn sm" href="/files/<?= $id ?>/download">ダウンロード</a></td>
+        <td data-l="" class="nw"><a class="sbtn sm" href="/files/<?= $id ?>/download" title="<?= h($o['file_name']) ?>">Excel</a></td>
       </tr>
     <?php endforeach; ?>
     </tbody>
   </table></div>
 </details>
-</div>
-
-<div class="bd" id="bd" hidden></div>
-<aside class="dr" id="dr" role="dialog" aria-modal="true" aria-labelledby="drName" hidden></aside>
+  </div>
+  <div class="dfoot"><button type="button" class="sbtn" data-close>閉じる</button></div>
+</template>
 
 <?php foreach ($due as $f): $v = $f['v']; $r = $v['r'] ?? []; $t = $f['tot']; [$pc, $pw] = $ST[$f['st']]; ?>
 <template id="c-<?= h($f['key']) ?>">
   <div class="dh">
-    <div class="tt"><h2 id="drName"><?= h($f['name']) ?></h2><span class="pill <?= $pc ?>"><?= h($pw) ?></span><button type="button" class="x" data-close aria-label="閉じる">×</button></div>
+    <div class="tt"><button type="button" class="back" data-tpl="t-out" aria-label="出力の一覧に戻る">‹</button><h2 id="drName"><?= h($f['name']) ?></h2><span class="pill <?= $pc ?>"><?= h($pw) ?></span><button type="button" class="x" data-close aria-label="閉じる">×</button></div>
     <div class="sub"><?= h($f['sub']) ?>・<?= h($f['cad']) ?></div>
   </div>
   <div class="db">

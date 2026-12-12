@@ -91,63 +91,36 @@ $list = static function (string $k, array $rs) use ($weekOf, $yen, $pill, $md, $
     return $html;
 };
 ?>
-<?= \App\Web\View::render('_flow', get_defined_vars()) ?>
-
 <?php
-$todo = array_values(array_filter($due, fn($f) => $f['st'] !== 'sent'));
-$sent = count($due) - count($todo);
-$stops = static fn(array $f): int => count(array_filter(array_merge($rows['travel'], $rows['hotel']), fn($r) => !empty($r['block']) && in_array($f['key'], explode(' ', $r['files']), true)));
+$stopOf = [];
+foreach ($out as $f) {
+    $stopOf[$f['key']] = count(array_filter(array_merge($rows['travel'], $rows['hotel']), fn($r) => !empty($r['block']) && in_array($f['key'], explode(' ', $r['files']), true)));
+}
+$todo = count(array_filter($out, fn($f) => ($area === '' || ($areaOf[$f['kind']] ?? '首都圏') === $area) && in_array($f['st'], ['can', 'redo', 'made'], true)));
 ?>
-<?php if ($due !== []): ?>
-<div class="ostrip" aria-label="出すファイル">
-  <?php foreach ($todo as $f): $wait = array_values(array_filter($f['why'], fn($w) => !in_array($w[1], ['ng', 'area'], true))); ?>
-  <div class="oi" data-st="<?= h($f['st']) ?>">
-    <span class="on"><?= h(['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '首都圏 内訳書'][$f['kind']]) ?><span class="sub"><?= h($f['sub']) ?></span></span>
-    <span class="oa">
-      <?php if ($f['st'] === 'made'): ?><a class="ok" href="<?= h(\App\Web\Controllers\Flow::url('/files', $m, $area) . '#' . $f['key']) ?>">作成済・未提出</a>
-      <?php elseif (in_array($f['st'], ['can', 'redo'], true)): ?><span class="<?= $f['st'] === 'redo' ? 'chg' : 'ok' ?>"><?= $f['st'] === 'redo' ? '作った後に変わった' : '出せる' ?></span>
-        <?php if ($can && $f['can']): ?><form method="post" action="/files/build" class="inl"<?= $f['open'] !== [] ? ' data-confirm="' . h('確認待ちが ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。このまま作ると、ファイルの「確かめること」に入り、確認待ちのまま作った記録が残ります。作りますか？') . '"' : '' ?>><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><button class="sbtn pri"><?= $f['st'] === 'redo' ? '作り直す' : '作る' ?></button></form><?php endif; ?>
-      <?php else: ?>
-        <?php if ($f['stop'] > 0): ?><button type="button" class="ostop" data-file="<?= h($f['key']) ?>" aria-pressed="false">止まっている <?= max($stops($f), 1) ?>件</button><?php endif; ?>
-        <?php if ($wait !== []): ?><span class="sub"><?= h(preg_replace('/の後に作成$/u', 'から', $wait[0][0])) ?></span><?php endif; ?>
-      <?php endif; ?>
-    </span>
-  </div>
-  <?php endforeach; ?>
-  <?php if ($sent > 0): ?><a class="osent" href="<?= h(\App\Web\Controllers\Flow::url('/files', $m, $area)) ?>">提出済 <?= $sent ?></a><?php endif; ?>
-</div>
-<?php endif; ?>
-
-<div class="work" id="prep" data-view="<?= h($view) ?>" data-m="<?= h($m) ?>" data-area="<?= h($area) ?>">
+<div class="work" id="prep" data-view="<?= h($view) ?>" data-m="<?= h($m) ?>" data-area="<?= h($area) ?>" data-out="<?= h($outOpen) ?>">
   <div class="wbar">
+    <label class="month"><span class="vh">対象月</span><select id="month" data-month="/prep" data-area="<?= h($area) ?>"><?php foreach ($months as $x): ?><option value="<?= h($x) ?>"<?= $x === $m ? ' selected' : '' ?>><?= h(date('Y年n月', strtotime($x . '-01'))) ?></option><?php endforeach; ?></select></label>
     <div class="seg" role="tablist" aria-label="経費の種類">
       <button type="button" role="tab" data-view="travel" aria-selected="<?= $view === 'travel' ? 'true' : 'false' ?>">交通費<span class="cnt" data-cnt="travel"><?= $cnt($rows['travel']) ?: '' ?></span></button>
       <button type="button" role="tab" data-view="hotel" aria-selected="<?= $view === 'hotel' ? 'true' : 'false' ?>">宿泊費<span class="cnt" data-cnt="hotel"><?= $cnt($rows['hotel']) ?: '' ?></span></button>
     </div>
-    <p class="wstat" id="wstat"></p>
-  </div>
-  <div class="tools">
     <div class="chips" role="group" aria-label="状況">
       <?php foreach (['open' => '要対応', 'unsub' => '未提出', 'ok' => '確認済', 'all' => 'すべて'] as $k => $w): ?>
-      <button type="button" data-st="<?= $k ?>" aria-pressed="<?= $k === 'open' ? 'true' : 'false' ?>"><?= $w ?></button>
+      <button type="button" data-st="<?= $k ?>" aria-pressed="<?= $k === 'open' ? 'true' : 'false' ?>"><?= $w ?><span class="n" data-n="<?= $k ?>"></span></button>
       <?php endforeach; ?>
     </div>
     <div class="fbox">
-      <input id="q" type="search" placeholder="氏名・店舗・会社で検索" aria-label="検索">
+      <input id="q" type="search" placeholder="氏名・店・会社" aria-label="検索（氏名・店舗・会社）">
+      <select id="fBy" aria-label="担当"><option value="">全担当</option><option value="self">本人に聞く</option><option value="office">事務が入れる</option></select>
       <select id="fArea" aria-label="地域"><option value="">全地域</option><?php foreach (\App\Web\Controllers\Flow::AREAS as $a): ?><option<?= $a === $area ? ' selected' : '' ?>><?= h($a) ?></option><?php endforeach; ?></select>
       <select id="fWeek" aria-label="提出回"><option value="all">全週</option><?php foreach ($d['weeks'] as $w): ?><option value="<?= h($w['period']) ?>"><?= h($w['label']) ?></option><?php endforeach; ?></select>
     </div>
+    <button type="button" class="sbtn obtn" data-tpl="t-out" aria-label="出力（3つのファイル）">出力<?= $todo ? '<span class="cnt">' . $todo . '</span>' : '' ?></button>
   </div>
-  <div id="payer" hidden>
-  <div class="payer">
-    <div><span class="lb">宿泊費</span><b data-pay="all"></b></div>
-    <div><span class="lb">会社手配・会社負担</span><b data-pay="1"></b></div>
-    <div><span class="lb">個人立替</span><b data-pay="0"></b></div>
-    <div><span class="lb">パートナー負担</span><b data-pay="2"></b></div>
-  </div>
-  <?php if ($d['weeks'] !== []): $pw = $d['weeks'][count($d['weeks']) - 1]; ?>
-  <div class="ptext"><textarea id="ptext" hidden readonly><?= h(\App\Expense\Reminder::partnerText($pw['period'])) ?></textarea><button type="button" class="sbtn sm" data-copy="ptext">協力会社への宿の頼み方をコピー（<?= h($pw['label']) ?>）</button></div>
-  <?php endif; ?>
+  <div class="payer" id="payer" hidden>
+    <span>宿泊費 <b data-pay="all"></b></span><span>会社手配・会社負担 <b data-pay="1"></b></span><span>個人立替 <b data-pay="0"></b></span><span>パートナー負担 <b data-pay="2"></b></span>
+    <?php if ($d['weeks'] !== []): $pw = $d['weeks'][count($d['weeks']) - 1]; ?><textarea id="ptext" hidden readonly><?= h(\App\Expense\Reminder::partnerText($pw['period'])) ?></textarea><button type="button" class="sbtn sm" data-copy="ptext">協力会社への宿の頼み方をコピー（<?= h($pw['label']) ?>）</button><?php endif; ?>
   </div>
   <div class="sheet">
   <div class="lh l"><span class="c-sel"></span><span class="c-name">氏名</span><span>店舗</span><span>期間</span><span>内訳</span><span class="num">金額</span><span>状況</span><span>担当</span><span>理由</span><span>催促</span></div>
@@ -156,7 +129,6 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
   </div>
   <?php if ($d['later'] !== null): ?><p class="gnote"><?= h($d['later']['label']) ?>（<?= h($md($d['later']['from'])) ?>〜）以降は、実績を取り込んだあとに出ます。</p><?php endif; ?>
   <p class="sempty" id="empty" hidden></p>
-  <p class="tnote">未提出＝LINE のネーム<?= $names_at ? '（' . h(date('n/j G:i', strtotime($names_at))) . ' の発言まで）' : '' ?>か総合シフトに名前があり、申請が無い人。宿泊費は「泊まった」と答えた人と、シフトークで宿が要りそうな人。</p>
 </div>
 
 <div class="rbar" id="rbar" hidden>
@@ -167,6 +139,8 @@ $stops = static fn(array $f): int => count(array_filter(array_merge($rows['trave
 
 <div class="bd" id="bd" hidden></div>
 <aside class="dr" id="dr" role="dialog" aria-modal="true" aria-labelledby="drName" hidden></aside>
+
+<?= \App\Web\View::render('_out', ['due' => $out, 'groups' => $groups, 'book' => $book, 'outs' => $outs, 'm' => $m, 'area' => $area, 'stopOf' => $stopOf]) ?>
 
 <template id="t-remind">
   <div class="dh"><div class="tt"><h2 id="drName">催促文</h2><button type="button" class="x" data-close aria-label="閉じる">×</button></div>

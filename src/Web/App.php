@@ -65,6 +65,8 @@ final class App
         ['POST', '#^/names/add$#', [People::class, 'addFromName']],
         ['GET', '#^/imports$#', [Imports::class, 'index']],
         ['POST', '#^/imports$#', [Imports::class, 'upload']],
+        ['POST', '#^/line/ask$#', [Imports::class, 'lineAsk']],
+        ['GET', '#^/line/state$#', [Imports::class, 'lineState']],
         ['GET', '#^/forms/files/(\d+)$#', [Imports::class, 'formFile']],
     ];
 

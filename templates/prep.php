@@ -40,6 +40,7 @@ foreach ($d['entries'] as $e) {
     $src = $l['source'] === 'shiftalk' ? 'シフトーク' : (!empty($l['old']) ? '旧フォーム' : ($l['source'] === 'both' ? 'フォーム＋シフトーク' : 'フォーム'));
     $per = $md($l['start']) . '〜' . $md($l['end']);
     $rows['travel'][] = $base + ['k' => 'travel', 'st' => $tst, 'say' => $tsay, 'amt' => $l['rail'] + $l['bus'] + $l['taxi'] + $l['express'], 'per' => $per,
+        'ok' => $tst === 'chk' && $e['pid'] !== null && $l['soft'] !== [] && $l['hard'] === [] && ($l['mark']['state'] ?? '') !== 'done',
         'sub' => ($l['days'] > 0 ? $l['days'] . '日・' : '') . $src, 'ask' => $ask['travel'], 'block' => $e['st'] === 'ng' && ($tst === 'ng' || !$hng),
         'by' => Prep::by($tst, $ask['travel'] !== null || ($l['mark']['state'] ?? '') === 'returned', (bool) array_filter(array_merge($l['hard'], $l['soft']), [Prep::class, 'office']))];
     if ($hc !== null) {
@@ -75,7 +76,9 @@ $list = static function (string $k, array $rs) use ($weekOf, $yen, $pill, $md, $
             $html .= '<div class="row l" data-id="' . h($e['id']) . '" data-st="' . $r['st'] . '" data-by="' . h($r['by']) . '" data-files="' . h($r['files']) . '"' . (!empty($r['block']) ? ' data-block="1"' : '') . ' data-area="' . h($e['area']) . '" data-week="' . h($e['period']) . '" data-who="' . h($e['who']) . '"'
                 . ' data-q="' . h(mb_strtolower($e['name'] . ' ' . $e['store'] . ' ' . $r['co'])) . '"'
                 . ($pay !== null ? ' data-pay="' . (int) $pay['person'] . ',' . (int) $pay['company'] . ',' . (int) $pay['partner'] . '"' : '') . '>'
-                . '<label class="c-sel">' . ($r['ask'] !== null && $can ? '<input type="checkbox" class="pick" aria-label="' . h($e['name']) . 'を催促に入れる" data-ask="' . h($r['ask']) . '" data-name="' . h($e['name']) . '" data-co="' . h($r['co']) . '" data-pid="' . (int) $e['pid'] . '" data-period="' . h($e['period']) . '" data-plabel="' . h($e['week']) . '" data-kind="' . $k . '" data-who="' . h($e['who']) . '">' : '') . '</label>'
+                . '<label class="c-sel">' . (($r['ask'] !== null || !empty($r['ok'])) && $can ? '<input type="checkbox" class="pick" aria-label="' . h($e['name']) . 'を選ぶ" data-who="' . h($e['who']) . '" data-kind="' . $k . '"'
+                    . ($r['ask'] !== null ? ' data-ask="' . h($r['ask']) . '" data-name="' . h($e['name']) . '" data-co="' . h($r['co']) . '" data-pid="' . (int) $e['pid'] . '" data-period="' . h($e['period']) . '" data-plabel="' . h($e['week']) . '"' : '')
+                    . (!empty($r['ok']) ? ' data-ok="' . h($e['period'] . '|' . $e['id']) . '"' : '') . '>' : '') . '</label>'
                 . '<button type="button" class="nm c-name" data-open="' . h($e['id']) . '" aria-label="' . h($e['name'] . '　' . $e['store'] . 'を開く') . '" title="' . h($e['name']) . '">' . h($e['name']) . '</button>'
                 . '<span class="c-store" title="' . h($store) . '">' . h($store) . '</span>'
                 . '<span class="c-per">' . h($r['per']) . '</span>'
@@ -133,7 +136,8 @@ $todo = count(array_filter($out, fn($f) => ($area === '' || ($areaOf[$f['kind']]
 
 <div class="rbar" id="rbar" hidden>
   <span id="rcount"></span>
-  <button type="button" class="sbtn pri" id="remBtn">催促文を作る</button>
+  <button type="button" class="sbtn" id="okBtn" title="確認待ちの行だけ確認済になる">確認済にする<span class="cnt"></span></button>
+  <button type="button" class="sbtn pri" id="remBtn" title="本人に聞く行の催促文">催促文を作る<span class="cnt"></span></button>
   <button type="button" class="sbtn ghost" id="remClr">選択を外す</button>
 </div>
 

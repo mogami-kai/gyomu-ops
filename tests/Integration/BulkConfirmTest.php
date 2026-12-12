@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Integration;
+
+use App\Db;
+use App\Expense\Claims;
+use App\Expense\Prep;
+use App\Forms\FormInbox;
+use App\Import\Importer;
+use App\People\Ledger;
+
+/** 選んだ行をまとめて確認済に（12/12）。確認待ちだけが確定し、不備・未提出・確認済はそのまま（架空の人） */
+final class BulkConfirmTest extends DbTestCase
+{
+    private const P = '2026-12-2';
+    private const KAN = '群）ジョーシン太田店';
+
+    private function travel(string $id, string $name, string $store, array $more = []): void
+    {
+        FormInbox::accept(['form' => 'travel', 'response_id' => $id, 'email' => null, 'submitted_at' => '2026-12-14 10:00:00', 'answers' => array_merge([
+            '名前' => $name, '案件先' => 'フロンチャー', '稼働店舗' => 'その他', '店舗名（「その他」を選んだ人だけ）' => $store, '稼働開始日' => '2026-12-12', '稼働終了日' => '2026-12-12',
+            '出勤した日数' => '1', '役割' => 'ディレクター', '起点（自宅の最寄り駅）' => 'A駅', '終点（店の最寄り駅）' => 'B駅', '片道の運賃（電車＋バス）' => '1000', '電車の合計' => '2000',
+            'バスの合計' => '0', 'タクシーの合計' => '0', '新幹線・特急・有料道路などの合計' => '0', 'ホテルに泊まりましたか' => '泊まっていない',
+        ], $more)]);
+    }
+
+    private function line(string $name): array
+    {
+        foreach (Claims::week(self::P)['lines'] as $l) {
+            if ($l['name'] === $name) {
+                return $l;
+            }
+        }
+        $this->fail($name . ' の行が無い');
+    }
+
+    private function item(string $name): string
+    {
+        return self::P . '|' . Prep::id(self::P, $this->line($name)['key']);
+    }
+
+    private function setUpRows(): void
+    {
+        Ledger::add('上田 空');
+        Importer::import('download_transportations_b.csv', "\xEF\xBB\xBF明細番号,シフト日,利用日,スタッフコード,スタッフ名,交通手段,交通機関名,出発駅,路線,到着駅,往復/片道,税込金額[円],備考,職種名,店舗名\r\n"
+            . '1,2026/12/12,2026/12/12,fro011,上田 空,鉄道,JR,A駅,線,B駅,往復,3000,,ディレクター,' . self::KAN . "\r\n");
+        $this->travel('r1', '上田 空', self::KAN);
+        Ledger::add('岡 陸');
+        $this->travel('r2', '岡 陸', 'ノジマ 見本町店');
+    }
+
+    public function testOnlyWaitingRowsAreConfirmedAndLogged(): void
+    {
+        $this->setUpRows();
+        $ueda = $this->line('上田 空');
+        $this->assertNotSame([], $ueda['soft'], '額の差で確認待ち');
+        $this->assertSame([], $ueda['hard']);
+        $this->assertNotSame([], $this->line('岡 陸')['hard'], '地域が分からない店は不備');
+
+        $r = Prep::confirmMany([$this->item('上田 空'), $this->item('岡 陸'), self::P . '|d0000000000', 'でたらめ']);
+        $this->assertSame(['上田 空'], array_column($r['done'], 'name'));
+        $this->assertSame(2, $r['skip'], '不備の行と、無い行は数えて飛ばす。形の違う物は数えない');
+        $this->assertSame(['done', Prep::BULK], [$this->line('上田 空')['mark']['state'], $this->line('上田 空')['mark']['over_reason']]);
+        $this->assertNull($this->line('岡 陸')['mark']);
+        $log = Db::all("SELECT what, before_value, after_value FROM change_log WHERE week_key = ? AND what = '確認の印'", [self::P]);
+        $this->assertSame([['what' => '確認の印', 'before_value' => '確認前', 'after_value' => '確認済（' . Prep::BULK . '）']], $log);
+
+        $again = Prep::confirmMany([$this->item('上田 空')]);
+        $this->assertSame([[], 1], [$again['done'], $again['skip']], '確認済をもう一度送っても重ねない');
+    }
+
+    public function testUndoReturnsOnlyBulkMarks(): void
+    {
+        $this->setUpRows();
+        Prep::confirmMany([$this->item('上田 空')]);
+        $this->assertSame(1, Prep::unconfirmMany([$this->item('上田 空')]));
+        $this->assertNull($this->line('上田 空')['mark']);
+
+        Db::exec("INSERT INTO expense_marks (person_id, store, week_key, state, over_reason) VALUES (?, ?, ?, 'done', '定期券の区間を確かめた')", [(int) $this->line('上田 空')['person_id'], self::KAN, self::P]);
+        $this->assertSame(0, Prep::unconfirmMany([$this->item('上田 空')]), '一行ずつ確かめて確定した印は戻さない');
+        $this->assertSame('定期券の区間を確かめた', $this->line('上田 空')['mark']['over_reason']);
+    }
+}

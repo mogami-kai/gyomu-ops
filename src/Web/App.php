@@ -47,6 +47,7 @@ final class App
         ['POST', '#^/expenses/receipt$#', [Expenses::class, 'receipt']],
         ['GET', '#^/prep$#', [Prep::class, 'index']],
         ['POST', '#^/prep/remind$#', [Prep::class, 'remind']],
+        ['POST', '#^/prep/ok$#', [Prep::class, 'ok']],
         ['POST', '#^/prep/area$#', [Prep::class, 'area']],
         ['GET', '#^/files$#', [Files::class, 'index']],
         ['POST', '#^/files/build$#', [Files::class, 'build']],

@@ -61,9 +61,15 @@
 
     // 催促：選んだ行から、自社あて1つ・パートナー会社ごとに1つの文
     const bar = () => {
-      const n = new Set($$('.pick:checked').map((c) => c.dataset.who)).size;
+      const on = $$('.pick:checked');
+      const n = new Set(on.map((c) => c.dataset.who)).size;
       $('#rbar').hidden = n === 0;
       $('#rcount').textContent = `${n}名を選択中`;
+      for (const [id, k] of [['#okBtn', 'ok'], ['#remBtn', 'ask']]) {
+        const c = on.filter((x) => x.dataset[k] !== undefined).length;
+        $(id).disabled = c === 0;
+        $('.cnt', $(id)).textContent = c || '';
+      }
     };
     const render = () => {
       $('#lTravel').hidden = F.view !== 'travel';
@@ -159,7 +165,7 @@
     };
     const compose = () => {
       const groups = new Map();
-      for (const c of $$('.pick:checked')) {
+      for (const c of $$('.pick:checked[data-ask]')) {
         const key = c.dataset.co || '';
         if (!groups.has(key)) groups.set(key, { travel: [], hotel: [], items: [], labels: new Set() });
         const g = groups.get(key);
@@ -209,6 +215,17 @@
     });
     prep.addEventListener('change', (e) => { if (e.target.classList.contains('pick')) bar(); });
     $('#remBtn').addEventListener('click', openRemind);
+    // まとめて確認済に（確認待ちの行だけ。画面の上の「元に戻す」で取り消せる）
+    $('#okBtn').addEventListener('click', () => {
+      const f = document.createElement('form');
+      f.method = 'post'; f.action = '/prep/ok'; f.hidden = true;
+      const add = (k, v) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i); };
+      add('_csrf', csrf()); add('view', F.view); add('farea', F.area);
+      for (const c of $$('.pick:checked[data-ok]')) add('items[]', c.dataset.ok);
+      document.body.append(f);
+      $('#okBtn').disabled = true;
+      f.submit();
+    });
     $('#remClr').addEventListener('click', () => { $$('.pick:checked').forEach((c) => { c.checked = false; }); bar(); });
 
     document.addEventListener('click', (e) => {

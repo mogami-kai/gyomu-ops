@@ -115,6 +115,74 @@ final class Prep
         return 'd' . substr(md5($period . '|' . $key), 0, 10);
     }
 
+    /** まとめて確定した印の「確かめた内容」 */
+    public const BULK = 'まとめて確定';
+
+    /**
+     * 選んだ行をまとめて確認済に。行ごとの「確認して確定」と同じ条件（確認待ちだけ。不備・未提出・確認済はそのまま）
+     * @param list<string> $items 週|行の印（Prep::id）
+     * @return array{done:list<array{p:string,id:string,name:string}>, skip:int}
+     */
+    public static function confirmMany(array $items): array
+    {
+        $done = [];
+        $skip = 0;
+        foreach (self::picked($items) as $p => $ids) {
+            foreach (Claims::week($p)['lines'] as $l) {
+                $id = self::id($p, $l['key']);
+                if (!isset($ids[$id])) {
+                    continue;
+                }
+                unset($ids[$id]);
+                $m = $l['mark'];
+                if ($l['person_id'] === null || array_filter($l['soft'], fn($x) => !self::isStay($x)) === [] || $l['hard'] !== [] || ($m['state'] ?? '') === 'done') {
+                    $skip++;
+                    continue;
+                }
+                if ($m !== null) {
+                    Db::exec("UPDATE expense_marks SET state = 'done', over_reason = ? WHERE id = ?", [self::BULK, (int) $m['id']]);
+                } else {
+                    Db::exec("INSERT INTO expense_marks (person_id, store, week_key, state, over_reason) VALUES (?, ?, ?, 'done', ?)", [(int) $l['person_id'], $l['store'], $p, self::BULK]);
+                }
+                $before = $m === null ? '確認前' : ($m['state'] === 'returned' ? '差し戻し' : (string) $m['state']) . ($m['over_reason'] !== '' ? '（' . $m['over_reason'] . '）' : '');
+                ChangeLog::add((int) $l['person_id'], $l['store'], $p, '確認の印', $before, '確認済（' . self::BULK . '）');
+                $done[] = ['p' => $p, 'id' => $id, 'name' => (string) $l['name']];
+            }
+            $skip += count($ids);
+        }
+        return ['done' => $done, 'skip' => $skip];
+    }
+
+    /** まとめて確定を取り消す（まとめて確定した印だけ確認前に戻す） @param list<string> $items 週|行の印 */
+    public static function unconfirmMany(array $items): int
+    {
+        $n = 0;
+        foreach (self::picked($items) as $p => $ids) {
+            foreach (Claims::week($p)['lines'] as $l) {
+                if (!isset($ids[self::id($p, $l['key'])]) || ($l['mark']['state'] ?? '') !== 'done' || ($l['mark']['over_reason'] ?? '') !== self::BULK) {
+                    continue;
+                }
+                Db::exec('DELETE FROM expense_marks WHERE id = ?', [(int) $l['mark']['id']]);
+                ChangeLog::add((int) $l['person_id'], $l['store'], $p, '確認の印', '確認済（' . self::BULK . '）', '確認前に戻した');
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    /** @return array<string, array<string, true>> 週ごとの行の印 */
+    private static function picked(array $items): array
+    {
+        $want = [];
+        foreach ($items as $it) {
+            [$p, $id] = array_pad(explode('|', (string) $it, 2), 2, '');
+            if (preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $p) && preg_match('/^d[0-9a-f]{10}$/', $id)) {
+                $want[$p][$id] = true;
+            }
+        }
+        return $want;
+    }
+
     /** @return array{weeks:list<array>, later:?array, entries:list<array>, files:array, monthly:list<array>, people:list<array>, sum:array} */
     public static function month(string $ym, string $today): array
     {

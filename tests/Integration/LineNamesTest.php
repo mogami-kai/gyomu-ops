@@ -28,6 +28,12 @@ final class LineNamesTest extends DbTestCase
         $this->assertSame([], LineNames::parse("確定版のネームっていつ来るんですか？\n来週の分です", '2026-12-09'));
         $x = LineNames::parse("5w目のネームです\n\nエディオン飯田店　29〜1日\nDL：岡　陸（オカ　リク）", '2026-10-22');
         $this->assertSame(['2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'], $x[0]['dates'], '月をまたぐ日');
+        foreach (['エディオン飯田店　30-2日', 'エディオン飯田店　30〜2日'] as $head) {
+            $y = LineNames::parse("年末年始のネームです\n\n" . $head . "\nDL：岡　陸（オカ　リク）", '2026-12-05');
+            $this->assertSame(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'], $y[0]['dates'] ?? null, '年をまたぐ日（早めに送ったネーム）：' . $head);
+        }
+        $n = LineNames::parse("担当 12月30-2日\n〇池袋\nCL：岡　陸\n(オカ　リク)", '2026-12-05', 'nexcel');
+        $this->assertSame(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'], $n[0]['dates'] ?? null, 'ネクセルの見出しの「12月30-2日」');
         $this->assertSame(LineNames::storeKey('コジマ×ビックカメラ江戸川店'), LineNames::storeKey('コジビック江戸川'));
         $this->assertSame(LineNames::storeKey('ヤマダデンキ TLS横浜本店'), LineNames::storeKey('ヤマダ電機横浜本店'));
         $this->assertNotSame(LineNames::storeKey('ヤマダ電機横浜泉店'), LineNames::storeKey('ヤマダ電機横浜本店'));

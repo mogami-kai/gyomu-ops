@@ -92,28 +92,38 @@ final class LineNames
     private static function dates(string $s, string $postedDay, array $within = []): array
     {
         $s = str_replace('日', '', $s);
+        // [日, 折り返したか]：「30-2」「30、31、1、2」の 1・2 は、前の日の翌月
         $nums = [];
+        $wrap = false;
+        $last = 0;
+        $add = function (int $n) use (&$nums, &$wrap, &$last): void {
+            $wrap = $wrap || ($last > 0 && $n < $last && $last - $n >= 14);
+            $nums[] = [$n, $wrap];
+            $last = $n;
+        };
         foreach (preg_split('/[\s]*[、,.・][\s]*/u', $s) ?: [] as $part) {
             if (preg_match('/^(\d{1,2})[\s]*[\-〜~～][\s]*(\d{1,2})$/u', $part, $m)) {
                 $a = (int) $m[1];
                 $b = (int) $m[2];
                 if ($b < $a && 31 - $a + $b <= 14) {
-                    array_push($nums, ...range($a, 31), ...range(1, $b));
+                    array_map($add, [...range($a, 31), ...range(1, $b)]);
                 } elseif ($b >= $a && $b - $a <= 14) {
-                    array_push($nums, ...range($a, $b));
+                    array_map($add, range($a, $b));
                 }
             } elseif (preg_match('/^\d{1,2}$/', $part)) {
-                $nums[] = (int) $part;
+                $add((int) $part);
             }
         }
         $pd = (int) substr($postedDay, 8, 2);
         $base = substr($postedDay, 0, 7) . '-01';
+        $first = $nums[0][0] ?? 0;
+        $start = $first > 0 && $first < $pd - 10 ? date('Y-m', strtotime($base . ' +1 month')) : substr($base, 0, 7);
         $out = [];
-        foreach ($nums as $n) {
+        foreach ($nums as [$n, $wrapped]) {
             if ($n < 1 || $n > 31) {
                 continue;
             }
-            $ym = $n < $pd - 10 ? date('Y-m', strtotime($base . ' +1 month')) : substr($base, 0, 7);
+            $ym = $wrapped ? date('Y-m', strtotime($start . '-01 +1 month')) : ($n < $pd - 10 ? date('Y-m', strtotime($base . ' +1 month')) : substr($base, 0, 7));
             if ($within !== []) {
                 $hit = array_values(array_filter($within, fn($d) => (int) substr($d, 8, 2) === $n));
                 if ($hit !== []) {

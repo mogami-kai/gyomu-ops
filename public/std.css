@@ -761,3 +761,34 @@ body.std.dropping::after{content:'ドロップして取込';position:fixed;inset
   .std .fp-b{padding:12px 16px}
   .std .fp-b .sbtn{flex:1;height:44px;font-size:15px}
 }
+
+/* シフト（ネーム）：月 → 週 → 現場のカード。メモシートと同じ並び（店・日・役割と名前） */
+.std .mnav{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.std .mnav b{font-size:16px;min-width:96px;text-align:center}
+.std .mnav .btn{width:36px;padding:0}
+.std .mnav .sub{margin-left:auto}
+.std .swk{margin-top:24px}
+.std .swk h2{font-size:15px;margin:0 0 8px;display:flex;align-items:baseline;gap:8px}
+.std .swk h2 small{color:var(--sub);font-weight:400;font-size:13px}
+.std .sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.std .site{background:var(--w);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.std .swk.now .site{border-color:var(--edge)}
+.std .site header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:8px 12px;background:var(--head);border-bottom:1px solid var(--line)}
+.std .site header b{font-weight:600}
+.std .site .sd{color:var(--sub);font-size:13px}
+.std .cl{font-size:12px;line-height:20px;padding:0 6px;border-radius:3px;background:var(--mub);color:var(--sub);margin-left:auto}
+.std .cl.nexcel{background:var(--dnb);color:var(--navyh)}
+.std .cl.now{margin-left:0;background:var(--okb);color:var(--ok)}
+.std .site ul{list-style:none;margin:0;padding:4px 12px 8px}
+.std .site li{display:flex;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.std .site li:last-child{border-bottom:0}
+.std .site .rl{width:24px;flex:none;font-size:12px;color:var(--sub);font-weight:600}
+.std .site .nm{flex:1}
+.std .site .pd{font-size:13px;color:var(--chk)}
+.std table.ppl td{vertical-align:middle}
+.std table.ppl td.pre{white-space:pre-line;word-break:break-all}
+@media (max-width:760px){
+  .std .mnav .sub{margin-left:0;width:100%}
+  .std .sites{grid-template-columns:1fr}
+  .std .site li{padding:6px 0}
+}

@@ -113,10 +113,11 @@ final class Importer
         return Db::tx(function () use ($fileName, $bytes, $messages): array {
             $id = Db::insert('INSERT INTO imports (kind, file_name, sha256, path) VALUES (?, ?, ?, ?)', ['line', mb_substr($fileName, 0, 255), hash('sha256', $bytes . microtime()), '']);
             $r = LineReports::store($messages, $id);
-            $n = LineNames::store($messages);
+            $client = str_contains($fileName . mb_substr($bytes, 0, 300), 'ネクセル') ? 'nexcel' : 'frontier';
+            $n = LineNames::store(array_map(fn(array $m): array => $m + ['client' => $client], $messages));
             $notes = $r['seen'] === 0 && $n['seen'] === 0 ? ['実施報告（○/○ 店舗名… スタッフ名→…）もネーム（店 日／DL：名前（カナ））も見つかりませんでした'] : [];
             if ($n['seen'] > 0) {
-                $notes[] = sprintf('ネーム %d件を読みました（同じ店・同じ日は後の発言を使う）', $n['seen']);
+                $notes[] = sprintf('ネーム %d件を読みました（同じ枠は後の発言を使う）', $n['seen']);
             }
             Db::exec('UPDATE imports SET rows_in = ?, period_from = ?, period_to = ?, summary = ? WHERE id = ?', [
                 $r['rows'], $r['from'], $r['to'], json_encode(['changed' => $r['rows'], 'unlinked' => 0, 'notes' => $notes, 'seen' => $r['seen']], JSON_UNESCAPED_UNICODE), $id,

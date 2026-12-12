@@ -6,10 +6,8 @@ namespace Tests\Integration;
 use App\Db;
 use App\Expense\Reminder;
 use App\Forms\FormInbox;
-use App\Import\Importer;
 use App\People\Ledger;
 use App\Web\Controllers\Files;
-use App\Web\Controllers\People;
 use App\Web\Controllers\Shift;
 
 /** 画面の数え方（人は架空） */
@@ -24,26 +22,6 @@ final class ScreensTest extends DbTestCase
         ]], '2026-12-1');
         $this->assertSame("@西田翔 \n12月1週 ビックカメラ 立川店 の交通費で確認です。\n・12/4 は出勤でしたか（実施報告に名前がありません）\n・起点か終点が空です\n「交通費・宿泊費の申請」の「回答を編集」から直してください。\nよろしくお願いします。", $t);
         $this->assertSame('', Reminder::returnText(['name' => 'x', 'store' => 'y', 'source' => 'form', 'stop' => ['名前「x」が台帳の誰か決まっていない']], '2026-12-1'), '事務の側だけの事は本人に送らない');
-    }
-
-    private function shift(array $rows): void
-    {
-        $csv = "12月,,,,,," . implode(',', array_fill(0, 31, '')) . "\n従業員名,,,,,," . implode(',', range(1, 31)) . "\n";
-        foreach ($rows as $name => $cells) {
-            $csv .= $name . ',docomo,フロンチャー,,,,' . implode(',', array_replace(array_fill(0, 31, ''), $cells)) . "\n";
-        }
-        Importer::import('総合シフト - 12月.csv', $csv);
-    }
-
-    public function testDayoffNotYetIsLastMonthsWorkersWithoutAnAnswer(): void
-    {
-        foreach (['青木 健', '岡 陸', '森 奏'] as $n) {
-            Ledger::add($n);
-        }
-        $this->shift(['青木 健' => [2 => 'ジョーシン太田'], '岡 陸' => [3 => 'ジョーシン太田']]);
-        FormInbox::accept(['form' => 'shift', 'response_id' => 's1', 'email' => null, 'submitted_at' => '2026-12-09 20:00:00',
-            'answers' => ['対象の月' => '2027年1月', '名前' => '青木 健', '働き方' => 'フル稼働（休みたい日を選ぶ）']]);
-        $this->assertSame(['岡 陸'], Shift::notYet('2027-01'));
     }
 
     public function testDueFilesAreEndedWeeksWithKanshinetsuAndTheTwoMonthlyFiles(): void
@@ -118,33 +96,24 @@ final class ScreensTest extends DbTestCase
         $this->assertSame([true, false], array_column($l['cands'], 'used'));
     }
 
-    public function testShiftByPersonShowsEachWeekAndCountsOnlyTheShift(): void
+    /** シフト：月の中を 週 → 現場（取引先・店）に分け、人は役割の順。現場の日と違う人だけ日を付ける（人は架空） */
+    public function testShiftMonthIsWeeksOfSitesFromTheNames(): void
     {
-        [$people, $perDay] = Shift::people([
-            ['name' => '岡 陸', 'date' => '2026-12-04', 'cell' => '群）ジョーシン太田イオンモール店', 'state' => 'ok'],
-            ['name' => '青木 健', 'date' => '2026-12-03', 'cell' => 'ビックカメラ立川店', 'state' => ''],
-            ['name' => '青木 健', 'date' => '2026-12-04', 'cell' => 'ビックカメラ立川店', 'state' => 'absent'],
-            ['name' => '青木 健', 'date' => '2026-12-04', 'cell' => 'ヤマダ横浜', 'state' => ''],
-            ['name' => '森 奏', 'date' => '2026-12-04', 'cell' => '群）ジョーシン太田イオンモール店', 'state' => 'extra'],
-            ['name' => '森 奏', 'date' => '2026-12-03', 'cell' => '埋めて？', 'state' => 'tbd'],
-        ], ['2026-12-03', '2026-12-04']);
-        $this->assertSame(['森 奏', '青木 健', '岡 陸'], array_keys($people), '最初に出る日の順');
-        $this->assertSame('店が未定', $people['森 奏']['2026-12-03'][0]['store']);
-        $this->assertSame('ジョーシン太田イオンモール', $people['岡 陸']['2026-12-04'][0]['store']);
-        $this->assertCount(2, $people['青木 健']['2026-12-04'], '同じ日に2か所');
-        $this->assertSame(['2026-12-03' => 2, '2026-12-04' => 3], $perDay, '交代で入った人は数えない');
-    }
-
-    public function testLedgerMatrixSplitsByCompanyAndRoster(): void
-    {
-        $month = [
-            'p1' => ['pid' => 1, 'name' => 'a', 'stores' => []],
-            'p2' => ['pid' => 2, 'name' => 'b', 'stores' => []],
-            'p3' => ['pid' => 3, 'name' => 'c', 'stores' => []],
-            'kx' => ['pid' => null, 'name' => 'd', 'stores' => []],
-        ];
-        $mx = People::matrix($month, [1 => 0, 3 => 1], [1 => 'TRENDLINKS', 2 => 'TRENDLINKS', 3 => '協力会社A']);
-        $this->assertSame(['own' => [2, 1], 'partner' => [1, 1], 'none' => [1, 0]], $mx);
+        \App\Import\LineNames::store([
+            ['day' => '2026-11-29', 'hhmm' => '23:00', 'text' => "ビックカメラ立川3〜6日\nCL：3、4日西田　翔（ニシダ　ショウ）→5、6日森　奏（モリ　カナデ）\nDL：青木　健（アオキ　ケン）"],
+            ['day' => '2026-12-02', 'hhmm' => '18:00', 'client' => 'nexcel', 'text' => "担当\n12月12、13日\nCL：岡　陸\n(オカ　リク)"],
+            ['day' => '2026-12-09', 'hhmm' => '18:00', 'client' => 'nexcel', 'text' => "担当\n31、1日\n〇上大岡\nCL：石井　瑞穂\n(イシイ　ミズホ)"],
+        ]);
+        $m = Shift::month('2026-12');
+        $this->assertSame(['12月1週', '12月2週', '12月5週'], array_column($m, 'label'));
+        $s = $m[0]['sites'][0];
+        $this->assertSame(['frontier', 'ビックカメラ立川', '3〜6日'], [$s['client'], $s['store'], Shift::days($s['dates'])]);
+        $this->assertSame([['DL', '青木 健', '3〜6日'], ['CL', '西田 翔', '3・4日'], ['CL', '森 奏', '5・6日']], array_map(fn($p) => [$p['role'], $p['name'], Shift::days($p['days'])], $s['people']), 'DL が先・日の順');
+        $this->assertSame(['nexcel', '', '12・13日'], [$m[1]['sites'][0]['client'], $m[1]['sites'][0]['store'], Shift::days($m[1]['sites'][0]['dates'])], '店の無い提案は店が空');
+        $this->assertSame(['2026-12-31'], $m[2]['sites'][0]['dates'], '月をまたぐ現場は、その月の日だけ');
+        $this->assertCount(1, Shift::month('2026-12', 'frontier'));
+        $this->assertSame('10/31〜11/2', Shift::days(['2026-10-31', '2026-11-01', '2026-11-02']));
+        $this->assertSame('1・3日', Shift::days(['2026-12-03', '2026-12-01']));
     }
 
     public function testPrepSortsTheMonthIntoShortAndCheckAndMissing(): void

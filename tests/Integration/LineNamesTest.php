@@ -61,8 +61,73 @@ final class LineNamesTest extends DbTestCase
         $this->assertSame(['森 奏', '西田 翔', '野口 蒼'], array_keys($un), '出した人と、後の発言で外れた人（石井）は入らない。川口は直した発言に居ないので外れる');
         $this->assertSame('ビックカメラ立川', $un['西田 翔'][0]);
         $this->assertStringContainsString('LINE のネームでは 3、4日 に出勤', $un['西田 翔'][1]);
-        $this->assertStringContainsString('台帳の誰か決まっていない', $un['野口 蒼'][1]);
+        $this->assertSame('申請が無い（LINE のネームでは 3〜6日 に出勤）', $un['野口 蒼'][1], '台帳に無かった人もネームで台帳に載るので、申請が無い人として出る');
         $this->assertSame('2026-11-30 10:00', LineNames::latest());
+    }
+
+    /** ネームに出た人は人財台帳に自動で載る。読みと名字が同じ別の字は同じ人。同じ名前が台帳に2人いるときは決めない */
+    public function testNamesAreAddedToTheLedger(): void
+    {
+        LineNames::store([['day' => '2026-11-29', 'hhmm' => '23:00', 'text' => self::POST]]);
+        $this->assertSame(6, (int) \App\Db::value('SELECT COUNT(*) FROM people'), '台帳が空でもネームの6人が載る');
+        $this->assertSame(0, (int) \App\Db::value('SELECT COUNT(*) FROM line_names WHERE person_id IS NULL'));
+        $this->assertSame(0, (int) \App\Db::value('SELECT COUNT(*) FROM unlinked_names'), '氏名照合には出さない');
+        $this->assertSame('アオキ ケン', \App\Db::value("SELECT kana FROM people WHERE name = '青木 健'"), '読みも入る');
+
+        LineNames::store([['day' => '2026-12-08', 'hhmm' => '20:00', 'text' => "来週のネームです\n\nビックカメラ立川10〜13日\nDL：青木　建（アオキ　ケン）\nCL：西田　翔太（ニシダ　ショウタ）\nCL：森　加奈（モリ　カナデ）"]]);
+        $ao = (int) \App\Db::value("SELECT id FROM people WHERE name = '青木 健'");
+        $this->assertSame($ao, Ledger::byName('青木 建'), '読みと名字が同じ字の違いは同じ人の別表記');
+        $this->assertNull(\App\Db::value("SELECT id FROM people WHERE name = '森 加奈'"), '読みと名字が同じなので同じ人（新しく足さない）');
+        $this->assertNotNull(\App\Db::value("SELECT id FROM people WHERE name = '西田 翔太'"), '読みが違えば別の人');
+
+        Ledger::add('岡 陸');
+        LineNames::store([['day' => '2026-12-08', 'hhmm' => '21:00', 'text' => "ヤマダ電機横浜本店10〜13日\nDL：岡　陸（オカ　リク）"]]);
+        $this->assertSame(4, (int) \App\Db::value("SELECT COUNT(*) FROM line_names WHERE raw_name = '岡 陸' AND person_id IS NULL"), '同じ名前が台帳に2人いれば決めない（後の4日分）');
+
+        $again = LineNames::store([['day' => '2026-11-29', 'hhmm' => '23:00', 'text' => self::POST]]);
+        $this->assertSame(0, $again['rows'], '同じ発言が届き直しても行は増えない');
+        $this->assertSame(0, (int) \App\Db::value("SELECT COUNT(*) FROM line_names WHERE posted_day = '2026-11-29' AND person_id IS NULL"), '前に結んだ人は届き直しても外れない');
+    }
+
+    /** ネクセルのネーム：送った人の名前・週の見出し・日の行・店の行・次の行のカナ・人ごとの日・「↑」の後の別の組（人は架空） */
+    public function testReadsNexcelPosts(): void
+    {
+        $post = "担当 @先方\nお世話になっております。\nこちらご提案人材です。\n\n12月3週目\n19、20日\n\nヨドバシ錦糸町\n\nDL：青木　健\n(アオキ　ケン)\nCL：西田　翔　19日\n(ニシダ　ショウ)\nGL：森　奏　※コス可能\n(モリ　カナデ)\n\n↑錦糸町セット希望\n\nCL：岡　陸\n(オカ　リク)\n\nヨドバシ池袋希望\nGL：石井　瑞穂\n(イシイ　ミズホ)";
+        $b = LineNames::parse($post, '2026-12-09', 'nexcel');
+        $this->assertSame(['ヨドバシ錦糸町', '', 'ヨドバシ池袋'], array_column($b, 'store'), '「↑」の後は店の決まっていない組・「〜希望」は店');
+        $this->assertSame(['2026-12-19', '2026-12-20'], $b[0]['dates']);
+        $this->assertSame([['青木 健', 'アオキ ケン', 'DL', 2], ['西田 翔', 'ニシダ ショウ', 'CL', 1], ['森 奏', 'モリ カナデ', 'GL', 2]],
+            array_map(fn($p) => [$p['name'], $p['kana'], $p['role'], count($p['dates'])], $b[0]['people']), 'カナは次の行・名前の後の日・※の注記は外す');
+
+        $w = LineNames::parse("担当 12月1w\n錦糸町\nCL：岡　陸\n(オカ　リク)\n\n〇池袋\nGL：6日\n森　奏\n(モリ　カナデ)", '2026-11-25', 'nexcel');
+        $this->assertSame(['2026-12-05', '2026-12-06'], $w[0]['dates'], '日の無い「12月1w」はその週の土日');
+        $this->assertSame('ヨドバシ錦糸町', $w[0]['store'], '1行目の送った人の名前を外して見出しを読む・店だけの行');
+        $this->assertSame(['ヨドバシ池袋', ['2026-12-06']], [$w[1]['store'], $w[1]['people'][0]['dates']], '「〇池袋」・役割の行だけにある日は次の人の日');
+
+        $x = LineNames::parse("担当 @先方\n31、1日\n\n〇上大岡\nCL：岡　陸\n(オカ　リク)\n2日、3日\nCL：青木　健\n(アオキ　ケン)", '2026-10-21', 'nexcel');
+        $this->assertSame(['2026-10-31', '2026-11-01'], $x[0]['people'][0]['dates'], '月をまたぐ日');
+        $this->assertSame(['2026-11-02', '2026-11-03'], $x[0]['people'][1]['dates'], '途中の日の行から後は別の日');
+        $this->assertSame([], LineNames::parse("先方 12月4Wについて、一旦下記内容で枠は押さえております。\n○ヨドバシカメラ錦糸町\nクローザー⇒2枠", '2026-12-11', 'nexcel'), '先方の枠の連絡はネームではない');
+        $this->assertSame([], LineNames::parse("担当 @先方\n10月4w\n24日、25日\n◯ヨドバシ池袋\nCL：岡、起床、出発", '2026-10-24', 'nexcel'), 'カナの無い朝の報告は読まない');
+    }
+
+    /** ネクセルは 日×役割 で後の発言を使う。文章の差し替えは、名字が出てくる人を新しい人に替え、書いてある店にする */
+    public function testNexcelSlotsAndSwap(): void
+    {
+        $nx = fn(string $day, string $hm, string $t): array => ['day' => $day, 'hhmm' => $hm, 'text' => $t, 'client' => 'nexcel'];
+        LineNames::store([
+            $nx('2026-12-02', '18:39', "担当 @先方\n12月12、13日\nこちらでお願い致します。\n\nCL：岡　陸\n(オカ　リク)\nCL：青木　健\n(アオキ　ケン)\n\nGL：森　奏\n(モリ　カナデ)"),
+            $nx('2026-12-03', '10:00', "担当 @先方\n12月12、13日\nGL：石井　瑞穂\n(イシイ　ミズホ)\nGL：森　奏\n(モリ　カナデ)"),
+            $nx('2026-12-05', '11:59', "担当 @先方\n来週のヨドバシ千葉にご提案させている岡ですが、急遽稼働が難しくなってしまい、\n\nCL：西田　翔\n(ニシダ　ショウ)\n\nに差し替えでのご対応可能でしょうか。"),
+        ]);
+        $got = [];
+        foreach (LineNames::between('2026-12-12', '2026-12-12', 'nexcel') as $r) {
+            $got[] = [$r['role'], $r['raw_name'], $r['store']];
+        }
+        sort($got);
+        $this->assertSame([['CL', '西田 翔', 'ヨドバシ千葉'], ['CL', '青木 健', ''], ['GL', '森 奏', ''], ['GL', '石井 瑞穂', '']], $got, 'GL だけ送り直しても CL は前の発言のまま・差し替えた人だけ店が付く');
+        $this->assertSame(0, LineNames::store([$nx('2026-12-05', '11:59', "担当 @先方\n来週のヨドバシ千葉にご提案させている岡ですが、急遽稼働が難しくなってしまい、\n\nCL：西田　翔\n(ニシダ　ショウ)\n\nに差し替えでのご対応可能でしょうか。")])['rows'], '差し替えが届き直しても二重にしない');
+        $this->assertSame([], LineNames::between('2026-12-12', '2026-12-13', 'frontier'), '取引先で分ける');
     }
 
     public function testHotelCheckLooksForTheCostAndTheReceipt(): void

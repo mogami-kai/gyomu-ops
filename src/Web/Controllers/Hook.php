@@ -87,7 +87,7 @@ final class Hook
     }
 
     /**
-     * 実施報告のトークとフロンチャーのグループ（ネーム）の発言を入れる。同じ発言は何度届いても1回
+     * 実施報告のトークとフロンチャー・ネクセルのグループ（ネーム。発言に client）の発言を入れる。同じ発言は何度届いても1回
      * @param array{reports?:list<array>, names?:list<array>} $p
      * @return array{reports:array{seen:int, rows:int}, names:array{seen:int, rows:int}}
      * @throws FormRejected
@@ -119,7 +119,7 @@ final class Hook
                 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $m['day']) || !preg_match('/^\d{2}:\d{2}$/', $m['hhmm']) || strlen($m['text']) > 100_000) {
                 throw new FormRejected(400, '発言の形が違います');
             }
-            $out[] = ['day' => $m['day'], 'hhmm' => $m['hhmm'], 'text' => $m['text']];
+            $out[] = ['day' => $m['day'], 'hhmm' => $m['hhmm'], 'text' => $m['text']] + (isset(LineNames::CLIENTS[$m['client'] ?? '']) ? ['client' => $m['client']] : []);
         }
         return $out;
     }

@@ -261,7 +261,7 @@ final class Claims
     /** ネームでこの期間に入っている人（店ごとの行事の週で決める） @return array<string, array{name:string, person_id:?int, dates:list<string>, store:string}> */
     private static function named(string $wf, string $wt, string $wk, string $ym): array
     {
-        $rows = \App\Import\LineNames::between($wf, $wt);
+        $rows = \App\Import\LineNames::between($wf, $wt, 'frontier');
         $byStore = [];
         foreach ($rows as $r) {
             $byStore[$r['store']][] = $r['the_date'];

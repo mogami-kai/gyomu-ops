@@ -4,122 +4,79 @@ declare(strict_types=1);
 namespace App\Web\Controllers;
 
 use App\Db;
+use App\Import\LineNames;
 use App\People\Ledger;
 use App\Web\Http;
 use App\Web\UserError;
 use App\Web\View;
 
-/** 人財台帳と氏名照合 */
+/** 人財台帳と、フォームの氏名を台帳の人に結ぶ照合（人財台帳から開く） */
 final class People
 {
+    /** 人財台帳：フロンチャー・ネクセルのネームに出た人と、フォームを送った人。氏名とメールアドレス（フォームの回答で入る） */
     public static function index(): void
     {
+        LineNames::enroll();
+        Ledger::pruneUnlinked();
         $q = Http::query('q');
-        $tab = in_array(Http::query('t'), ['miss', 'own', 'partner', 'off'], true) ? Http::query('t') : 'miss';
-        $ym = date('Y-m');
-        [$from, $to] = [$ym . '-01', date('Y-m-t')];
-
-        $roster = array_flip(array_map('intval', array_column(Db::all("SELECT DISTINCT person_id FROM form_responses WHERE form = 'roster' AND person_id IS NOT NULL"), 'person_id')));
-        $month = [];
-        foreach (Db::all('SELECT person_id, raw_name, name_key, store, the_date FROM shift_entries WHERE current = 1 AND the_date BETWEEN ? AND ? ORDER BY the_date', [$from, $to]) as $r) {
-            $k = $r['person_id'] !== null ? 'p' . $r['person_id'] : 'k' . $r['name_key'];
-            $month[$k] ??= ['pid' => $r['person_id'] !== null ? (int) $r['person_id'] : null, 'name' => $r['raw_name'], 'stores' => []];
-            $month[$k]['stores'][$r['store']][] = (int) substr($r['the_date'], 8, 2);
-        }
-        $missing = array_values(array_filter($month, fn($m) => $m['pid'] === null || !isset($roster[$m['pid']])));
-
-        $all = Ledger::list(true);
-        $all = array_values(array_filter($all, fn(array $p): bool => match ($tab) {
-            'own' => (bool) $p['active'] && $p['company'] === 'TRENDLINKS',
-            'partner' => (bool) $p['active'] && $p['company'] !== 'TRENDLINKS',
-            'off' => !$p['active'],
-            default => true,
-        }));
-        if ($q !== '') {
+        $t = Http::query('t') === 'nomail' ? 'nomail' : 'all';
+        $all = Db::all(
+            'SELECT p.id, p.name, p.kana, (SELECT GROUP_CONCAT(e.email ORDER BY e.created_at SEPARATOR "\n") FROM person_emails e WHERE e.person_id = p.id) AS emails,
+                    (SELECT GROUP_CONCAT(a.raw ORDER BY a.raw SEPARATOR "\n") FROM person_aliases a WHERE a.person_id = p.id) AS aliases
+             FROM people p
+             WHERE p.active = 1 AND (EXISTS (SELECT 1 FROM line_names n WHERE n.person_id = p.id) OR EXISTS (SELECT 1 FROM form_responses f WHERE f.person_id = p.id))
+             ORDER BY p.kana = "", p.kana, p.name'
+        );
+        $n = ['all' => count($all), 'nomail' => count(array_filter($all, fn(array $p): bool => (string) $p['emails'] === ''))];
+        $rows = array_values(array_filter($all, function (array $p) use ($q, $t): bool {
+            if ($t === 'nomail' && (string) $p['emails'] !== '') {
+                return false;
+            }
+            if ($q === '') {
+                return true;
+            }
             $k = Ledger::key($q);
-            $all = array_values(array_filter($all, fn(array $p): bool => str_contains($p['name_key'], $k) || str_contains(Ledger::key($p['kana']), $k) || str_contains((string) $p['emails'], mb_strtolower($q)) || str_contains(Ledger::key((string) $p['aliases']), $k)));
-        }
-
-        $forms = [];
-        $lastOrigin = [];
-        $next = date('Y', strtotime($from . ' +1 month')) . '年' . (int) date('n', strtotime($from . ' +1 month')) . '月';
-        foreach (Db::all('SELECT person_id, form, answers, submitted_at FROM form_responses WHERE person_id IS NOT NULL ORDER BY submitted_at') as $r) {
-            $pid = (int) $r['person_id'];
-            $a = json_decode((string) $r['answers'], true) ?: [];
-            if ($r['form'] === 'travel') {
-                $lastOrigin[$pid] = (string) ($a['起点（自宅の最寄り駅）'] ?? '');
-            }
-            if ($r['form'] === 'shift' && ($a['対象の月'] ?? '') === $next) {
-                $forms[$pid]['dayoff'] = true;
-            }
-            if (substr((string) $r['submitted_at'], 0, 7) === $ym) {
-                $forms[$pid][$r['form']] = ($forms[$pid][$r['form']] ?? 0) + 1;
-            }
-        }
-        View::page('人財台帳', 'people', [
-            'people' => $all, 'q' => $q, 'view' => $tab, 'month' => $month, 'missing' => $missing, 'roster' => $roster,
-            'forms' => $forms, 'lastOrigin' => $lastOrigin, 'next' => $next,
-            'mx' => self::matrix($month, $roster, array_column(Db::all('SELECT id, company FROM people'), 'company', 'id')),
-            'unlinked' => (int) Db::value('SELECT COUNT(*) FROM unlinked_names'),
-        ], 'people');
+            return str_contains(Ledger::key($p['name']), $k) || str_contains(Ledger::key($p['kana']), $k) || str_contains(Ledger::key((string) $p['aliases']), $k) || str_contains((string) $p['emails'], mb_strtolower($q));
+        }));
+        View::page('人財台帳', 'people', ['rows' => $rows, 'n' => $n, 'q' => $q, 'view' => $t, 'unlinked' => (int) Db::value('SELECT COUNT(*) FROM unlinked_names')], 'people');
     }
 
-    public static function add(): void
-    {
-        $name = Http::post('name');
-        if (Ledger::key($name) === '') {
-            throw new UserError('氏名を入力してください');
-        }
-        $id = Ledger::add($name, ['kana' => Http::post('kana'), 'company' => Http::post('company') ?: 'TRENDLINKS', 'origin_station' => Http::post('origin_station')]);
-        if (Http::post('email') !== '' && !Ledger::linkEmail($id, Http::post('email'), 'manual')) {
-            Http::flash('error', 'このメールアドレスは別の人に登録済のため、登録しませんでした');
-        }
-        Http::flash('ok', $name . ' を人財台帳に登録しました');
-        Http::redirect('/people');
-    }
-
+    /** 氏名とメールアドレスを直す（メールは足すだけ。別の人に付いているメールは付けない） */
     public static function edit(string $id): void
     {
         $p = Ledger::find((int) $id) ?? throw new UserError('該当者が人財台帳に登録されていません');
-        $name = Http::post('name', $p['name']);
+        $name = trim((string) preg_replace('/[\s\x{3000}]+/u', ' ', Http::post('name', $p['name'])));
         if (Ledger::key($name) === '') {
             throw new UserError('氏名は空欄にできません');
         }
-        Db::exec(
-            'UPDATE people SET name = ?, name_key = ?, kana = ?, company = ?, origin_station = ?, active = ? WHERE id = ?',
-            [$name, Ledger::key($name), Http::post('kana'), Http::post('company') ?: 'TRENDLINKS', Http::post('origin_station'), Http::post('active', '1') === '1' ? 1 : 0, (int) $id]
-        );
-        if (Ledger::key($name) !== $p['name_key']) {
-            Ledger::relink(Ledger::key($name), (int) $id);
+        if ($name !== $p['name']) {
+            Db::exec('UPDATE people SET name = ?, name_key = ? WHERE id = ?', [$name, Ledger::key($name), (int) $id]);
+            Ledger::linkAlias((int) $id, $p['name'], 'manual');
+            if (Ledger::key($name) !== $p['name_key']) {
+                Ledger::relink(Ledger::key($name), (int) $id);
+            }
         }
-        if (Http::post('email') !== '' && !Ledger::linkEmail((int) $id, Http::post('email'), 'manual')) {
-            Http::flash('error', 'このメールアドレスは別の人に登録済のため、登録しませんでした');
+        $mail = Http::post('email');
+        if ($mail !== '' && !str_contains((string) Db::value('SELECT GROUP_CONCAT(email) FROM person_emails WHERE person_id = ?', [(int) $id]), Ledger::email($mail))) {
+            if (!str_contains($mail, '@') || !Ledger::linkEmail((int) $id, $mail, 'manual')) {
+                Http::flash('error', 'このメールアドレスは登録できませんでした（形式が違うか、別の人に登録済です）');
+                Http::redirect('/people?q=' . rawurlencode(Http::query('q')));
+            }
         }
         Http::flash('ok', $name . ' を更新しました');
         Http::redirect('/people?q=' . rawurlencode(Http::query('q')));
     }
 
-    /** 今月稼働する人を 所属（自社・パートナー・台帳に結べない）× 名簿のあり・なし で数える。値は [人, 名簿あり] */
-    public static function matrix(array $month, array $roster, array $company): array
-    {
-        $mx = ['own' => [0, 0], 'partner' => [0, 0], 'none' => [0, 0]];
-        foreach ($month as $m) {
-            $row = $m['pid'] === null ? 'none' : (($company[$m['pid']] ?? '') === 'TRENDLINKS' ? 'own' : 'partner');
-            $mx[$row][0]++;
-            $mx[$row][1] += $m['pid'] !== null && isset($roster[$m['pid']]) ? 1 : 0;
-        }
-        return $mx;
-    }
-
     public static function names(): void
     {
+        Ledger::pruneUnlinked();
         $rows = Db::all('SELECT * FROM unlinked_names ORDER BY reason = "conflict" DESC, last_seen DESC');
         $people = Ledger::list();
         foreach ($rows as &$r) {
             $r['candidates'] = self::candidates($r['name_key'], $people);
         }
         unset($r);
-        View::page('氏名照合', 'names', ['rows' => $rows, 'people' => $people], 'names');
+        View::page('氏名照合', 'names', ['rows' => $rows, 'people' => $people], 'people');
     }
 
     /** 似た名前の候補（見せるだけ。勝手には結ばない） */

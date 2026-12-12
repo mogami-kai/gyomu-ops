@@ -175,6 +175,18 @@ final class Ledger
         }
     }
 
+    /** 後から台帳に足した人の名前を、氏名照合の一覧から外す（メールと名前の食い違いは残す） */
+    public static function pruneUnlinked(): int
+    {
+        $n = 0;
+        foreach (Db::all("SELECT name_key, raw FROM unlinked_names WHERE reason <> 'conflict'") as $r) {
+            if (self::byName((string) $r['raw']) !== null) {
+                $n += Db::exec('DELETE FROM unlinked_names WHERE name_key = ?', [$r['name_key']]);
+            }
+        }
+        return $n;
+    }
+
     public static function noteUnlinked(string $raw, string $source, string $sample, string $reason = 'none'): void
     {
         $k = self::key($raw);

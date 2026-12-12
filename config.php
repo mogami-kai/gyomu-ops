@@ -46,6 +46,7 @@ return [
     'line_report_talk' => $env('LINE_REPORT_TALK', 'イベント実施報告(TL様)'),
     // フロンチャーのグループ：ネーム（店・日・名前）を読む。未提出の照らし合わせに使う
     'line_names_talk' => $env('LINE_NAMES_TALK', 'TRENDLINKS様×フロンチャー'),
+    'line_names_nexcel_talk' => $env('LINE_NAMES_NEXCEL_TALK', 'docomo ネクセル様'),
     'line_sync_db' => $env('LINE_SYNC_DB', $home . '/claude-ws/projects/assign-ai/data/line-sync/linesync_v2.db'),
     'store_pref' => ['羽生' => '埼', '春日部' => '埼', '浦和' => '埼', '熊谷' => '埼', '大宮' => '埼', '新三郷' => '埼', '太田' => '群', 'さくら' => '栃', '宇都宮' => '栃',
         '飯田' => '長', '松本' => '長', '新潟' => '潟',

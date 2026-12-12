@@ -46,7 +46,14 @@ $since = !$all && isset($c['last_day']) ? date('Y-m-d', strtotime($c['last_day']
 $db = (string) Config::get('line_sync_db');
 try {
     $reports = LineReports::fromLineSync($db, LineReports::talk(), $since);
-    $names = LineReports::fromLineSync($db, LineNames::talk(), $since);
+    $names = [];
+    foreach (LineNames::talks() as $client => $talk) {
+        try {
+            array_push($names, ...array_map(fn(array $m): array => $m + ['client' => $client], LineReports::fromLineSync($db, $talk, $since)));
+        } catch (\App\Web\UserError $e) {
+            fwrite(STDERR, $e->getMessage() . "（ネームはこのトークを飛ばした）\n");
+        }
+    }
 } catch (\Throwable $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(1);

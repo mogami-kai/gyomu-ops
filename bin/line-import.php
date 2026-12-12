@@ -36,5 +36,5 @@ $seen = json_decode((string) Db::value('SELECT summary FROM imports WHERE id = ?
 printf("LINE 実施報告：読んだ %d件・新しく入れた %d件%s\n", $seen, $r['rows'], $since ? "（{$since} から）" : '（全部）');
 $n = \App\Import\LineNames::refresh();
 if ($n !== null) {
-    printf("LINE ネーム（%s）：読んだ %d件・新しく入れた %d行\n", \App\Import\LineNames::talk(), $n['seen'], $n['rows']);
+    printf("LINE ネーム（%s）：読んだ %d件・新しく入れた %d行\n", implode('・', \App\Import\LineNames::talks()), $n['seen'], $n['rows']);
 }

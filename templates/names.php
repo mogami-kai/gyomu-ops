@@ -12,7 +12,7 @@
     <tr>
       <td class="n"><?= $i + 1 ?></td>
       <td><span class="t"><?= h($r['raw']) ?></span><br><span class="sub"><?= (int) $r['seen'] ?>回・最終 <?= h(date('n/j G:i', strtotime($r['last_seen']))) ?></span></td>
-      <td><?= h(str_replace(['form:', 'shiftalk', 'shift'], ['フォーム ', 'シフトーク', 'シフト'], $r['source'])) ?><br><span class="sub"><?= h($r['sample']) ?></span></td>
+      <td><?= h(str_replace(['form:', 'shiftalk', 'shift', 'line'], ['フォーム ', 'シフトーク', 'シフト', 'LINE ネーム'], $r['source'])) ?><br><span class="sub"><?= h($r['sample']) ?></span></td>
       <td><?= $r['reason'] === 'conflict' ? '<span class="tag warn">要確認</span> ' : '' ?><?= h($why[$r['reason']] ?? $r['reason']) ?></td>
       <td>
         <?php foreach ($r['candidates'] as $c): ?>

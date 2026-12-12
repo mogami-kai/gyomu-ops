@@ -1,67 +1,49 @@
-<?php use App\Expense\Week; $wd = ['日', '月', '火', '水', '木', '金', '土'];
-$u = fn(string $x): string => '/shift?' . http_build_query(['w' => $w, 'v' => $x]);
-$mark = ['ok' => '✓', 'extra' => '＋', 'tbd' => '⚠'];
-$head = function (string $first) use ($days, $today, $wd): string {
-    $o = '<thead><tr><th class="store">' . $first . '</th>';
-    foreach ($days as $d) {
-        $o .= '<th class="' . ($d === $today ? 'today' : '') . '">' . date('n/j', strtotime($d)) . '(' . $wd[(int) date('w', strtotime($d))] . ')</th>';
-    }
-    return $o . '</tr></thead>';
-}; ?>
-<h1>シフト <small>総合シフト × LINE の実施報告</small></h1>
-<form method="get" class="acts top0">
-  <input type="hidden" name="v" value="<?= h($v) ?>">
-  <select name="w" aria-label="週"><?php foreach ($weeks as $k): [$a, $b] = Week::range($k); ?><option value="<?= h($k) ?>"<?= $k === $w ? ' selected' : '' ?>><?= h(Week::label($k) . '（' . date('n/j', strtotime($a)) . '〜' . date('n/j', strtotime($b)) . '）') ?></option><?php endforeach; ?></select>
-  <button>表示</button>
-</form>
+<?php use App\Import\LineNames; use App\Web\Controllers\Shift;
+$first = $ym . '-01';
+$prev = date('Y-m', strtotime($first . ' -1 month'));
+$next = date('Y-m', strtotime($first . ' +1 month'));
+$u = fn(string $m, ?string $c): string => '/shift?' . http_build_query(array_filter(['m' => $m, 'c' => $c]));
+$sites = array_sum(array_map(fn($w) => count($w['sites']), $weeks)); ?>
+<h1>シフト <small>フロンチャー・ネクセルのネーム</small></h1>
 
-<nav class="tabs" aria-label="表示単位">
-  <a href="<?= h($u('store')) ?>"<?= $v === 'store' ? ' class="on" aria-current="page"' : '' ?>>店舗 × 日</a>
-  <a href="<?= h($u('person')) ?>"<?= $v === 'person' ? ' class="on" aria-current="page"' : '' ?>>氏名 × 日</a>
+<div class="mnav">
+  <a class="btn" href="<?= h($u($prev, $client)) ?>" aria-label="前の月">‹</a>
+  <b><?= (int) substr($ym, 0, 4) ?>年<?= (int) substr($ym, 5, 2) ?>月</b>
+  <a class="btn" href="<?= h($u($next, $client)) ?>" aria-label="次の月">›</a>
+  <?php if ($ym !== date('Y-m')): ?><a href="<?= h($u(date('Y-m'), $client)) ?>">今月</a><?php endif; ?>
+  <span class="sub">最新のネーム <?= $latest ? h(date('n/j G:i', strtotime($latest))) : 'なし' ?></span>
+</div>
+
+<nav class="tabs" aria-label="取引先">
+  <a href="<?= h($u($ym, null)) ?>"<?= $client === null ? ' class="on" aria-current="page"' : '' ?>>すべて</a>
+<?php foreach (LineNames::CLIENTS as $k => $v): ?>
+  <a href="<?= h($u($ym, $k)) ?>"<?= $client === $k ? ' class="on" aria-current="page"' : '' ?>><?= h($v) ?></a>
+<?php endforeach; ?>
 </nav>
 
-<?php if ($grid === []): ?>
-  <div class="empty">この週のシフトはありません。総合シフトを取り込んでください。</div>
+<?php if ($weeks === []): ?>
+  <div class="empty"><?= (int) substr($ym, 5, 2) ?>月のネームはありません。</div>
 <?php else: ?>
-<p class="legend"><span><span class="who ok">✓ 報告あり</span> <b><?= $n['ok'] ?></b></span><span>報告待ち <b><?= $n['wait'] ?></b></span><span><span class="who absent">不在</span> <b><?= $n['absent'] ?></b></span><span><span class="who extra">＋交代</span> <b><?= $n['extra'] ?></b></span><span class="who tbd">⚠ 調整中</span><?php if ($v === 'person'): ?><?php if (array_filter($people, fn($byDay) => max(array_map('count', $byDay)) > 1)): ?><span class="dupkey">同日に2か所</span><?php endif; ?><?php else: ?><span class="who"><i class="chg">●</i> 前回の取込から変更</span><?php endif; ?></p>
-<?php if ($v === 'person'): ?>
-<div class="scroll">
-<table class="grid shift person">
-  <?= $head('人') ?>
-  <tbody>
-    <tr class="tot"><th class="store">シフト人数</th><?php foreach ($days as $d): ?><td class="<?= $d === $today ? 'today' : '' ?>"><?= $perDay[$d] ?: '' ?></td><?php endforeach; ?></tr>
-  <?php foreach ($people as $name => $byDay): ?>
-    <tr><th class="store"><?= h((string) $name) ?></th>
-    <?php foreach ($days as $d): $xs = $byDay[$d] ?? []; ?><td class="<?= trim(($d === $today ? 'today' : '') . (count($xs) > 1 ? ' dup' : '')) ?>"<?= count($xs) > 1 ? ' title="同日に2か所"' : '' ?>>
-      <?php foreach ($xs as $x): ?><span class="who <?= h($x['state']) ?>" title="<?= h($x['cell']) ?>"><?= $mark[$x['state']] ?? '' ?><?= h($x['store']) ?></span><?php endforeach; ?>
-    </td><?php endforeach; ?></tr>
+<p class="sub">現場 <?= $sites ?>件・同じ枠は最新のネームを表示</p>
+<?php foreach ($weeks as $w): $now = $today >= $w['from'] && $today <= $w['to']; ?>
+<section class="swk<?= $now ? ' now' : '' ?>">
+  <h2><?= h($w['label']) ?> <small><?= h(date('n/j', strtotime($w['from'])) . '〜' . date('n/j', strtotime($w['to']))) ?></small><?= $now ? ' <span class="cl now">今週</span>' : '' ?></h2>
+  <div class="sites">
+  <?php foreach ($w['sites'] as $s): ?>
+    <article class="site">
+      <header>
+        <b><?= $s['store'] === '' ? '店舗未定' : h($s['store']) ?></b>
+        <span class="sd"><?= h(Shift::days($s['dates'])) ?></span>
+        <?php if ($client === null): ?><span class="cl <?= h($s['client']) ?>"><?= h(LineNames::CLIENTS[$s['client']]) ?></span><?php endif; ?>
+      </header>
+      <ul>
+      <?php foreach ($s['people'] as $p): ?>
+        <li><span class="rl"><?= h($p['role'] ?: '—') ?></span><span class="nm"><?= h($p['name']) ?></span><?php if ($p['days'] !== $s['dates']): ?><span class="pd"><?= h(Shift::days($p['days'])) ?></span><?php endif; ?></li>
+      <?php endforeach; ?>
+      </ul>
+    </article>
   <?php endforeach; ?>
-  </tbody>
-</table>
-</div>
-<?php else: ?>
-<div class="scroll">
-<table class="grid shift">
-  <?= $head('店') ?>
-  <tbody>
-  <?php foreach ($grid as $cell => $byDay): ?>
-    <tr><th class="store"><?= preg_match('/埋めて|調整|[？?]/u', (string) $cell) ? '⚠ 店舗未定<br><small>' . h($cell) . '</small>' : h($cell) ?></th>
-    <?php foreach ($days as $d): ?><td class="<?= $d === $today ? 'today' : '' ?>">
-      <?php foreach ($byDay[$d] ?? [] as $p): ?><span class="who <?= h($p['state']) ?>"<?= $p['was'] !== '' ? ' title="' . h($p['was']) . '"' : '' ?>><?= $mark[$p['state']] ?? '' ?><?= h($p['name']) ?><?= $p['changed'] ? '<i class="chg" aria-label="変更あり">●</i>' : '' ?></span><?php endforeach; ?>
-    </td><?php endforeach; ?></tr>
-  <?php endforeach; ?>
-  </tbody>
-</table>
-</div>
-<?php endif; ?>
-<?php endif; ?>
-
-<?php if ($nocell !== []): ?>
-  <div class="report"><b>店舗不明の報告</b><ul class="checks"><?php foreach ($nocell as $r): ?><li><?= h(date('n/j', strtotime($r['the_date'])) . ' ' . $r['store_raw'] . '：' . $r['names_raw']) ?></li><?php endforeach; ?></ul></div>
-<?php endif; ?>
-<?php if ($gone !== []): ?>
-  <div class="report"><b>前回の取込から外れた人</b><ul><?php foreach ($gone as $o): ?><li><?= h(date('n/j', strtotime($o['the_date'])) . ' ' . $o['cell'] . ' ' . ($o['pname'] ?? $o['raw_name'])) ?></li><?php endforeach; ?></ul></div>
-<?php endif; ?>
-<?php if ($reports === 0 && $grid !== []): ?>
-  <p class="sub">この週の LINE 実施報告は未取込です。</p>
+  </div>
+</section>
+<?php endforeach; ?>
 <?php endif; ?>

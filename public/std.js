@@ -172,26 +172,47 @@
         done(res);
       });
     };
+    // 領収書の追加・削除のあとは一覧を取り直すので、入力中の値を戻す
+    const keep = () => {
+      const r = document.getElementById(editing);
+      const ed = r?.nextElementSibling;
+      const v = [];
+      if (ed) for (const i of $$('.ed-in [name]', ed)) if (i.type !== 'hidden') v.push([i.name, i.type === 'radio' ? (i.checked ? i.value : null) : i.value]);
+      const n = r ? $$('[data-f] input', r).map((i) => [i.name, i.value]) : [];
+      return (id) => {
+        const r2 = document.getElementById(id);
+        const ed2 = r2?.nextElementSibling;
+        if (!ed2) return;
+        for (const [k, x] of v) {
+          if (x === null) continue;
+          for (const i of $$(`.ed-in [name="${k}"]`, ed2)) { if (i.type === 'radio') i.checked = i.value === x; else i.value = x; }
+        }
+        for (const [k, x] of n) { const i = $(`[data-f] input[name="${k}"]`, r2); if (i) i.value = x; }
+      };
+    };
     const receipt = (fd, btn) => {
       fd.set('js', '1');
       btn.disabled = true;
       const id = editing;
+      const back = keep();
       post('/expenses/receipt', fd).then((res) => {
         btn.disabled = false;
         toast(res.msg, res.ok);
-        if (res.ok) { editing = null; refresh().then(() => openEdit(id)); }
+        if (res.ok) { editing = null; refresh().then(() => { openEdit(id); back(id); }); }
       });
     };
 
     document.addEventListener('input', (e) => {
       if (e.target.id === 'q') { F.q = e.target.value.trim().toLowerCase(); F.file = ''; render(); }
       if (e.target.closest('.row.editing [data-f]')) e.target.closest('.row').classList.add('dirty');
+      if (e.target.closest('.c-due')) e.target.closest('.c-due').classList.add('dirty');
     });
     document.addEventListener('change', (e) => {
       const t = e.target;
       if (t.id === 'fWeek') { F.week = t.value; F.file = ''; render(); }
       if (t.id === 'fStore') { F.store = t.value; F.file = ''; render(); }
       if (t.classList.contains('pick')) bar();
+      if (t.matches('.fpick input[type=file]')) { const l = t.closest('.fpick'); l.classList.toggle('on', t.files.length > 0); l.firstChild.textContent = t.files.length ? '画像 ✓' : '画像'; }
       if (t.id === 'pickAll') { for (const c of $$('.pick')) if (!c.closest('.row').hidden) c.checked = t.checked; bar(); }
     });
     document.addEventListener('keydown', (e) => {
@@ -217,6 +238,7 @@
         post('/prep/undo', fd).then((res) => { toast(res.msg, res.ok); refresh(); });
         return;
       }
+      if ((b = t.closest('[data-radd-open]'))) { const f = b.nextElementSibling; f.hidden = !f.hidden; if (!f.hidden) $('select', f)?.focus(); return; }
       if ((b = t.closest('[data-radd]'))) { receipt(new FormData(b.closest('form')), b); return; }
       if ((b = t.closest('[data-rdel]'))) {
         if (!confirm('この領収書（LINE 受領分）を削除しますか')) return;

@@ -128,6 +128,29 @@ final class Files
         Http::redirect(self::back($ym, $key));
     }
 
+    /** 提出ファイルの期日を設定する（首都圏は先方が毎回決める）。空欄で既定に戻す */
+    public static function setDue(): void
+    {
+        $kind = Http::post('kind');
+        $period = Http::post('period');
+        $label = Http::post('label');
+        $date = Http::post('due');
+        if (!in_array($kind, ['kr', 'km', 'sm', 'ss'], true)) {
+            throw new UserError('ファイルの種類を判別できません');
+        }
+        $ok = $kind === 'kr' ? preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $period) : preg_match('/^\d{4}-\d{2}$/', $period);
+        if (!$ok || ($kind === 'ss') === ($label === '') || mb_strlen($label) > 60) {
+            throw new UserError('対象のファイルを判別できません');
+        }
+        if ($date !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4)))) {
+            throw new UserError('期日を日付で入力してください');
+        }
+        \App\Output\Due::setDue($kind, $period, $label === '' ? null : $label, $date === '' ? null : $date);
+        $def = \App\Output\Due::dueDefault($kind, $period);
+        Http::flash('ok', $date !== '' ? '期日を ' . date('n/j', strtotime($date)) . ' に設定しました' : ($def !== null ? '期日を既定（' . date('n/j', strtotime($def)) . '）に戻しました' : '期日を解除しました'));
+        Http::redirect(self::back($kind === 'kr' ? Week::part($period)[1] : $period));
+    }
+
     /** その月の先方の費用報告書を置く（月が替わると先方から届く。事務が置き直す） */
     public static function book(): void
     {

@@ -43,6 +43,8 @@ final class App
         ['POST', '#^/prep/save$#', [Prep::class, 'save']],
         ['POST', '#^/prep/ok$#', [Prep::class, 'ok']],
         ['POST', '#^/prep/undo$#', [Prep::class, 'undo']],
+        ['GET', '#^/prep/export$#', [Prep::class, 'export']],
+        ['POST', '#^/files/due$#', [Files::class, 'setDue']],
         ['GET', '#^/files$#', [Files::class, 'index']],
         ['POST', '#^/files/build$#', [Files::class, 'build']],
         ['POST', '#^/files/separate$#', [Files::class, 'separate']],

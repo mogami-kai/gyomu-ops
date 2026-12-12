@@ -16,6 +16,36 @@ final class Due
 {
     public const NAME = ['kr' => '関信越 費用報告書', 'km' => '関信越 実費明細r6', 'sm' => '首都圏 交通費等内訳書'];
 
+    /** 既定の期日：費用報告書は週の終わりの4日後（木曜午前）、r6 は月末。首都圏は先方が毎回決めるので無し */
+    public static function dueDefault(string $kind, string $period): ?string
+    {
+        return match ($kind) {
+            'kr' => date('Y-m-d', strtotime(Week::range(Week::part($period)[0])[1] . ' +4 days')),
+            'km' => date('Y-m-t', strtotime($period . '-01')),
+            default => null,
+        };
+    }
+
+    /** 期日を設定する。null で既定に戻す */
+    public static function setDue(string $kind, string $period, ?string $label, ?string $due): void
+    {
+        if ($due === null) {
+            \App\Db::exec('DELETE FROM output_dues WHERE kind = ? AND period = ? AND label = ?', [$kind, $period, (string) $label]);
+            return;
+        }
+        \App\Db::exec('INSERT INTO output_dues (kind, period, label, due) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE due = VALUES(due)', [$kind, $period, (string) $label, $due]);
+    }
+
+    /** @return array<string,string> kind|period|label => 設定した期日 */
+    private static function dues(): array
+    {
+        $out = [];
+        foreach (\App\Db::all('SELECT kind, period, label, due FROM output_dues') as $r) {
+            $out[$r['kind'] . '|' . $r['period'] . '|' . $r['label']] = (string) $r['due'];
+        }
+        return $out;
+    }
+
     /** そのファイルに入る申請の行（Builder と同じ線引き） @return list<array> */
     public static function lines(string $kind, string $period, ?string $label, ?string $today = null): array
     {
@@ -140,6 +170,7 @@ final class Due
             $files[] = ['ss', $ym, $s, (int) substr($ym, 5) . '月', $end];
         }
         $unknown = array_values(array_filter($entries, fn($e) => $e['area'] === Store::UNKNOWN && $e['sep'] === null));
+        $dues = self::dues();
         $out = [];
         foreach ($files as [$kind, $period, $label, $sub, $to]) {
             $lines = self::lines($kind, $period, $label, $today);
@@ -159,8 +190,9 @@ final class Due
                     || ((int) $l['taxi'] + (int) $l['express'] > 0 && array_diff($kinds, ['hotel_amt']) === []);
             }));
             $ended = $to < $today;
-            // 作成不可の理由（直す所への行き先つき）
+            // 作成不可の理由（直す所への行き先つき）。期間の途中・順番は作成時の確認だけ（止めない）
             $why = [];
+            $warn = [];
             if ($ng !== []) {
                 $why[] = ['不備 ' . count($ng) . '件', 'ng'];
             }
@@ -173,15 +205,17 @@ final class Due
             if ($kind === 'km' && $ended) {
                 $last = end($kanWeeks);
                 if ($last && Prep::state('kr', $last['period'], null)['state'] !== 'submitted') {
-                    $why[] = ['費用報告書（' . $last['label'] . 'まで）の提出が先', 'kr'];
+                    $warn[] = '費用報告書（' . $last['label'] . 'まで）が未提出です。';
                 }
             }
             if (!$ended) {
-                $why[] = [($kind === 'kr' ? '週末' : '月末') . '（' . date('n/j', strtotime($to)) . '）以降に作成可', 'wait'];
+                $warn[] = '対象期間（〜' . date('n/j', strtotime($to)) . '）の途中です。' . date('n/j', strtotime($today)) . ' 時点の申請で作成し、期間終了後に再作成が必要です。';
             }
             if ($lines === [] && $kind !== 'ss') {
-                $why[] = ['対象の申請なし', 'wait'];
+                $why[] = ['対象の申請なし', 'none'];
             }
+            $set = $dues[$kind . '|' . $period . '|' . (string) $label] ?? null;
+            $due = $set ?? self::dueDefault($kind, $period);
             $sig = self::sig($lines);
             $made = $v !== null && !(int) $v['blocked'];
             $changed = $made && isset($vr['sig']) && $vr['sig'] !== $sig;
@@ -195,7 +229,9 @@ final class Due
             $out[] = [
                 'key' => $kind . '-' . substr(md5($period . '|' . $label), 0, 8), 'kind' => $kind, 'period' => $period, 'label' => $label,
                 'name' => $kind === 'ss' ? '【' . $label . '】首都圏交通費等内訳書' : self::NAME[$kind], 'sub' => $sub,
-                'cad' => $kind === 'kr' ? '週次' : '月次', 'st' => $st, 'why' => $why, 'ended' => $ended,
+                'cad' => $kind === 'kr' ? '週次' : '月次', 'st' => $st, 'why' => $why, 'warn' => $warn, 'ended' => $ended,
+                'due' => $due, 'due_set' => $set !== null, 'due_def' => self::dueDefault($kind, $period),
+                'late' => $due !== null && $due < $today && $st !== 'sent',
                 'can' => $why === [] && $kind !== 'ss', 'tot' => self::totals($lines), 'n' => count($lines),
                 'stop' => count($ng) + ($kind !== 'ss' ? count($unknown) : 0),
                 'checks' => [

@@ -618,32 +618,52 @@ body.std.dropping::after{content:'ドロップして取込';position:fixed;inset
 .std .row.l.editing>.c-n input{display:block;width:100%;height:100%;min-height:24px;box-sizing:border-box;border:1px solid var(--navy);border-radius:0;padding:0 4px;text-align:right;font:inherit;font-size:13px;background:var(--w)}
 .std .sheet .ed{position:sticky;left:0;width:100cqw;box-sizing:border-box;display:grid;gap:8px;padding:10px 16px 12px;background:#fffbe6;border-bottom:1px solid var(--edge);font-size:13px}
 .std .ed form{margin:0}
+.std .ed-g{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:10px;align-items:start}
+.std .ed-box{display:grid;gap:8px;align-content:start;padding:10px 12px;border:1px solid var(--edge)}
+.std .ed-input{background:var(--w)}
+.std .ed-rep{background:#f4f6f9}
+.std .ed-box h4{margin:0;font-size:12px;font-weight:600;color:var(--sub)}
 .std .ed-iss{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .std .ed-iss li{display:flex;gap:8px;align-items:baseline}
 .std .ed-iss b{flex:none;font-weight:600;color:var(--chk)}
 .std .ed-iss li.ng b{color:var(--ng)}
-.std .ed-meta,.std .ed-note{margin:0;color:var(--sub)}
+.std .ed-meta,.std .ed-note,.std .ed-none{margin:0;color:var(--sub)}
 .std .ed-note{color:var(--ng)}
-.std .ed-f{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.std .ed-f{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 16px}
 .std .ed-f:empty{display:none}
-.std .ed-f label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.std .ed-f input,.std .ed-f select,.std .ed-add input,.std .ed-add select{height:30px;border:1px solid var(--edge);border-radius:0;padding:0 6px;font:inherit;font-size:13px;background:var(--w)}
-.std .ed-f input{width:96px}
-.std .ed-f .w2 input{width:240px}
+.std .ed-f label{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:6px}
+.std .ed-f .w2{grid-column:1/-1}
+.std .ed-f label>span,.std .ed-r .lbl{color:var(--sub);white-space:nowrap}
+.std .ed-f .rq{color:var(--ng);font-style:normal;margin-left:2px}
+.std .ed-f input,.std .ed-f select,.std .ed-add input,.std .ed-add select{height:30px;min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--edge);border-radius:0;padding:0 6px;font:inherit;font-size:13px;background:var(--w)}
 .std .ed-pick{margin:0;padding:6px 10px;border:1px solid var(--edge);display:grid;gap:4px}
-.std .ed-pick legend{padding:0 4px;font-weight:600}
+.std .ed-pick legend{padding:0 4px;color:var(--sub)}
 .std .ed-pick label{display:flex;gap:6px;align-items:center}
-.std .ed-r{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
-.std .ed-r .lbl{font-weight:600}
-.std .ed-r a{color:var(--navy)}
-.std .ed-add{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;margin-left:8px}
-.std .ed-add input[name=amount]{width:80px}
-.std .ed-add input[type=file]{border:0;padding:0;height:auto;max-width:200px}
+.std .ed-r{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}
+.std .ed-r .lbl{width:72px;margin-right:6px}
+.std .ed-r .rc{display:inline-flex;align-items:center;height:24px;padding-left:8px;border:1px solid var(--edge);background:#f7f8fa}
+.std .ed-r .rc a{color:var(--navy);text-decoration:none}
+.std .ed-r .rc .x{height:22px;border:0;background:none;color:var(--sub);cursor:pointer;padding:0 6px;font:inherit}
+.std .ed-r .rc a:only-child{padding-right:8px}
+.std .ed-add{display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex-basis:100%;padding-left:84px;box-sizing:border-box}
+.std .ed-add[hidden]{display:none}
+.std .ed-add select,.std .ed-add input[type=date]{width:auto}
+.std .ed-add input[name=amount]{width:90px}
+.std .ed-add .fpick{height:30px;cursor:pointer}
+.std .ed-add .fpick.on{border-color:var(--navy);color:var(--navy);font-weight:600}
 .std .ed-b{display:flex;gap:8px;align-items:center;justify-content:flex-end}
 .std .ed-msg{margin-right:auto;font-weight:600}
 .std .ed-msg.warn{color:var(--chk)}
 .std .ed-msg.error{color:var(--ng)}
 .std .ed-b .sbtn{min-width:88px;justify-content:center}
+.std .orow .c-due{margin-left:auto;display:inline-flex;align-items:center;gap:4px;margin-bottom:0;color:var(--sub);font-size:12px}
+.std .orow .c-due label{display:inline-flex;align-items:center;gap:4px}
+.std .orow input[type=date]{height:26px;border:1px solid var(--edge);border-radius:0;padding:0 4px;font:inherit;font-size:12px;color:var(--ink);background:var(--w)}
+.std .orow .c-due .sbtn{display:none;height:26px}
+.std .orow .c-due.dirty .sbtn{display:inline-flex}
+.std .orow .c-due.late,.std .orow .c-due.late input{color:var(--ng);border-color:var(--ng);font-weight:600}
+.std .orow.xrow{margin:0}
+.std .orow.xrow .c-st{gap:4px;color:var(--sub)}
 .std .toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:40;display:flex;gap:16px;align-items:center;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 12px 10px 16px;background:#20242a;color:#fff;font-size:13px;box-shadow:0 4px 16px rgba(32,36,42,.2)}
 .std .toast.error{background:var(--ng)}
 .std .toast button{border:1px solid rgba(255,255,255,.6);background:none;color:#fff;font:inherit;font-weight:600;height:30px;padding:0 12px;cursor:pointer;white-space:nowrap}
@@ -652,11 +672,16 @@ body.std.dropping::after{content:'ドロップして取込';position:fixed;inset
   .std .sheet>.lh,.std .sheet>.list{min-width:1188px}
   .std .row.l.editing>.c-n input{font-size:16px;min-height:30px}
   .std .sheet .ed{padding:10px 8px 12px}
-  .std .ed-f{gap:8px}
-  .std .ed-f label{flex-wrap:wrap}
+  .std .ed-g,.std .ed-f{grid-template-columns:minmax(0,1fr)}
+  .std .ed-box{padding:10px}
   .std .ed-f input,.std .ed-f select,.std .ed-add input,.std .ed-add select{height:36px;font-size:16px}
-  .std .ed-f .w2,.std .ed-f .w2 input{width:100%}
-  .std .ed-add{margin-left:0}
+  .std .ed-add{padding-left:0;display:grid;grid-template-columns:1fr 1fr}
+  .std .ed-add select,.std .ed-add input[type=date],.std .ed-add input[name=amount]{width:100%}
+  .std .ed-add .fpick{height:36px;justify-content:center}
+  .std .ed-add [data-radd]{grid-column:1/-1;height:40px}
+  .std .ed-r .rc{height:32px}
+  .std .orow input[type=date]{height:36px;font-size:16px}
+  .std .orow .c-due .sbtn{height:36px}
   .std .ed-b .sbtn{min-height:44px;flex:1}
   .std .ed-msg{flex-basis:100%}
   .std .ed-b{flex-wrap:wrap}

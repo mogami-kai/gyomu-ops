@@ -252,6 +252,63 @@ final class Prep
     }
 
     /** 提出管理の見出しの数：対象者（人）・未提出（人）・不備（件） @return array{people:int, unsub:int, defect:int} */
+    /**
+     * 一覧の1行の状況：unsub 未提出／ng 不備／chk 承認推奨／ok 承認済／done 提出済。why は確認事項（承認済はメモ）
+     * @return array{st:string, why:string, memo:string}
+     */
+    public static function status(array $e): array
+    {
+        $l = $e['line'];
+        if ($e['kind'] === 'unsub') {
+            $memo = $e['nofile'] !== null ? (string) $e['nofile']['over_reason'] : '';
+            return $e['nofile'] !== null
+                ? ['st' => 'ok', 'why' => '申請不要：' . $memo, 'memo' => $memo]
+                : ['st' => 'unsub', 'why' => '申請なし（' . Reminder::days($e['u']['days']) . ' 出勤）', 'memo' => ''];
+        }
+        $memo = (string) ($l['fill']['memo'] ?? '');
+        $done = ($l['mark']['state'] ?? '') === 'done';
+        $st = $e['st'] === 'done' ? 'done' : ($done ? 'ok' : ($l['hard'] !== [] ? 'ng' : 'chk'));
+        $why = in_array($st, ['ok', 'done'], true)
+            ? ($memo !== '' ? $memo : (string) ($l['mark']['over_reason'] ?? ''))
+            : implode('・', array_unique(array_map([self::class, 'short'], array_column($e['issues'], 1))));
+        return ['st' => $st, 'why' => $why, 'memo' => $memo];
+    }
+
+    public const EXPORT_HEAD = ['週', '氏名', '店舗', '地域', '開始', '終了', '日数', '電車', 'バス', 'タクシー', '特急等', '泊数', '宿泊費',
+        'うち会社・パートナー負担', '合計', '状況', '確認事項', 'メモ'];
+
+    /** 期間に掛かる行（人×店×週）。月をまたいでもよい @return list<list<string|int|null>> */
+    public static function exportRows(string $from, string $to, string $today): array
+    {
+        $word = ['unsub' => '未提出', 'ng' => '不備', 'chk' => '承認推奨', 'ok' => '承認済', 'done' => '提出済'];
+        $out = [];
+        for ($ym = substr($from, 0, 7); $ym <= substr($to, 0, 7); $ym = date('Y-m', strtotime($ym . '-01 +1 month'))) {
+            foreach (self::month($ym, $today)['entries'] as $e) {
+                $s = self::status($e);
+                $l = $e['line'];
+                if ($e['kind'] === 'unsub') {
+                    $days = array_values(array_filter($e['u']['days'], fn($x) => $x >= $from && $x <= $to));
+                    if ($days === []) {
+                        continue;
+                    }
+                    $out[] = [$e['week'], $e['name'], (string) $e['store'], (string) $e['area'], min($days), max($days), count($days),
+                        null, null, null, null, null, null, null, null, $word[$s['st']], $s['st'] === 'ok' ? '申請不要' : '申請なし', $s['memo']];
+                    continue;
+                }
+                if ($l['end'] < $from || $l['start'] > $to) {
+                    continue;
+                }
+                $own = (int) ($l['own_hotel'] ?? $l['hotel_amt']);
+                $out[] = [$e['week'], $e['name'], (string) $e['store'], (string) $e['area'], (string) $l['start'], (string) $l['end'], (int) $l['days'],
+                    (int) $l['rail'], (int) $l['bus'], (int) $l['taxi'], (int) $l['express'], (int) $l['nights'], (int) $l['hotel_amt'], (int) $l['hotel_amt'] - $own,
+                    (int) $l['claim'], $word[$s['st']],
+                    implode('・', array_unique(array_map([self::class, 'short'], array_column($e['issues'], 1)))), $s['memo'] !== '' ? $s['memo'] : (string) ($l['mark']['over_reason'] ?? '')];
+            }
+        }
+        usort($out, fn($a, $b) => [$a[4], $a[1]] <=> [$b[4], $b[1]]);
+        return $out;
+    }
+
     public static function counts(array $entries, string $area = ''): array
     {
         $es = array_values(array_filter($entries, fn($e) => $area === '' || $e['area'] === $area));

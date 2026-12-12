@@ -12,6 +12,15 @@ $rows = array_values(array_filter($due, fn($f) => $area === '' || $areaOf[$f['ki
 $sep = array_values(array_filter($groups, fn($g) => $g['label'] !== null));
 $mn = (int) substr($m, 5, 2);
 $short = ['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '首都圏 内訳書', 'ss' => '首都圏 内訳書（単発）'];
+// 作成時の確認：期間の途中・前のファイルが未提出・未承認の承認推奨
+$ask = static function (array $f): string {
+    $s = implode('', $f['warn']);
+    if ($f['open'] !== []) {
+        $s .= '未承認の承認推奨が ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。ファイルの確認事項に記載し、未承認のまま作成した記録が残ります。';
+    }
+    return $s === '' ? '' : ' data-confirm="' . h($s . '作成しますか。') . '"';
+};
+$mEnd = date('Y-m-t', strtotime($m . '-01'));
 ?>
 <template id="t-out">
   <div class="dh">
@@ -19,29 +28,38 @@ $short = ['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '
     <div class="sub">作成 → Excel をダウンロード → 先方へ提出後、詳細で「提出済」に設定</div>
   </div>
   <div class="db">
-    <?php if ($rows === []): ?><p class="sub">当月の出力対象はありません。</p><?php else: ?>
     <div class="otab">
+      <?php if ($rows === []): ?><p class="sub">当月の提出ファイルはありません。</p><?php endif; ?>
       <?php foreach ($rows as $f): [$pc, $pw] = $ST[$f['st']]; $v = $f['v']; $stop = $stopOf[$f['key']] ?? 0; $wait = array_values(array_filter($f['why'], fn($w) => !in_array($w[1], ['ng', 'area'], true))); ?>
       <div class="orow" id="o-<?= h($f['key']) ?>">
-        <span class="c-name"><b><?= h($short[$f['kind']] ?? $f['name']) ?></b><span class="sub"><?= h($f['sub']) ?><?= $f['n'] ? '・' . $f['tot']['people'] . '名・' . $yen($f['tot']['gross']) : '' ?></span></span>
+        <span class="c-name"><b><?= h($short[$f['kind']] ?? $f['name']) ?></b><span class="sub"><?= h($f['sub']) ?><?= $f['n'] ? '・' . $f['tot']['people'] . '名・' . $yen($f['tot']['gross']) : '' ?><?= !$f['ended'] && !in_array($f['st'], ['made', 'sent'], true) ? '・期間途中' : '' ?></span></span>
         <span class="c-st"><span class="pill <?= $pc ?>"><?= h($pw) ?></span>
           <?php if (!in_array($f['st'], ['made', 'sent'], true)): ?>
             <?php if ($stop > 0): ?><button type="button" class="ostop" data-file="<?= h($f['key']) ?>">不備 <?= $stop ?>件</button><?php endif; ?>
             <?php foreach ($wait as $w): ?><?= $w[1] === 'book' ? '<button type="button" class="why lk" data-sec="o-book">' . h($w[0]) . '</button>' : '<span class="why">' . h($w[0]) . '</span>' ?><?php endforeach; ?>
           <?php endif; ?>
           <?php if ($f['st'] === 'redo'): ?><span class="why"><?= $f['changes'] !== [] ? '作成後に ' . count($f['changes']) . '行変更' : '作成後に申請の変更あり' ?></span><?php endif; ?>
+          <?php if ($can): ?>
+          <form method="post" action="/files/due" class="c-due<?= $f['late'] ? ' late' : '' ?>"><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><input type="hidden" name="label" value="<?= h((string) $f['label']) ?>">
+            <label>期日<input type="date" name="due" value="<?= h((string) $f['due']) ?>" title="<?= h($f['due_def'] !== null ? '空欄で既定（' . date('n/j', strtotime($f['due_def'])) . '）に戻します' : '先方の指定日を入力') ?>"></label><button class="sbtn sm">設定</button>
+          </form>
+          <?php elseif ($f['due'] !== null): ?><span class="c-due<?= $f['late'] ? ' late' : '' ?>">期日 <?= h(date('n/j', strtotime($f['due']))) ?></span><?php endif; ?>
         </span>
         <span class="c-op">
           <?php if ($can && $f['kind'] !== 'ss' && $f['can'] && in_array($f['st'], ['can', 'redo'], true)): ?>
-          <form method="post" action="/files/build" class="inl"<?= $f['open'] !== [] ? ' data-confirm="' . h('未承認の承認推奨が ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。このまま作成すると、ファイルの確認事項に記載され、未承認のまま作成した記録が残ります。作成しますか。') . '"' : '' ?>><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><button class="sbtn sm pri"><?= $f['st'] === 'redo' ? '再作成' : '作成' ?></button></form>
+          <form method="post" action="/files/build" class="inl"<?= $ask($f) ?>><?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>"><button class="sbtn sm pri"><?= $f['st'] === 'redo' ? '再作成' : '作成' ?></button></form>
           <?php endif; ?>
           <?php if ($v !== null): ?><a class="sbtn sm" href="/files/<?= (int) $v['id'] ?>/download" title="<?= h($v['file_name']) ?>">Excel</a><?php endif; ?>
           <button type="button" class="sbtn sm" data-tpl="c-<?= h($f['key']) ?>">詳細</button>
         </span>
       </div>
       <?php endforeach; ?>
+      <form class="orow xrow" method="get" action="/prep/export">
+        <span class="c-name"><b>経費一覧</b><span class="sub">全項目・状況・メモ（期間指定）</span></span>
+        <span class="c-st"><input type="date" name="from" value="<?= h($m . '-01') ?>" aria-label="開始日" required>〜<input type="date" name="to" value="<?= h($mEnd) ?>" aria-label="終了日" required></span>
+        <span class="c-op"><button class="sbtn sm">Excel</button></span>
+      </form>
     </div>
-    <?php endif; ?>
 
 <details class="fold" id="o-sep"<?= $sep !== [] ? ' open' : '' ?>>
   <summary>単発契約店舗（首都圏とは別ファイル） <?= count(array_unique(array_column($sep, 'label'))) ?></summary>
@@ -103,7 +121,7 @@ $short = ['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '
 <template id="c-<?= h($f['key']) ?>">
   <div class="dh">
     <div class="tt"><button type="button" class="back" data-tpl="t-out" aria-label="出力一覧に戻る">‹</button><h2 id="drName"><?= h($f['name']) ?></h2><span class="pill <?= $pc ?>"><?= h($pw) ?></span><button type="button" class="x" data-close aria-label="閉じる">×</button></div>
-    <div class="sub"><?= h($f['sub']) ?>・<?= h($f['cad']) ?></div>
+    <div class="sub"><?= h($f['sub']) ?>・<?= h($f['cad']) ?><?= $f['due'] !== null ? '・期日 ' . h(date('n/j', strtotime($f['due']))) . ($f['late'] ? '（超過）' : '') : '' ?></div>
   </div>
   <div class="db">
     <section class="sec"><h3>集計（現在の申請）</h3>
@@ -143,7 +161,7 @@ $short = ['kr' => '関信越 費用報告書', 'km' => '関信越 r6', 'sm' => '
   <?php if ($can): ?>
   <div class="df">
     <?php if ($f['kind'] !== 'ss'): ?>
-    <form method="post" action="/files/build" class="inl"<?= $f['open'] !== [] ? ' data-confirm="' . h('未承認の承認推奨が ' . count($f['open']) . '件あります（' . implode('・', $f['open']) . '）。このまま作成すると、ファイルの確認事項に記載され、未承認のまま作成した記録が残ります。作成しますか。') . '"' : '' ?>>
+    <form method="post" action="/files/build" class="inl"<?= $ask($f) ?>>
       <?= csrf_field() ?><input type="hidden" name="kind" value="<?= h($f['kind']) ?>"><input type="hidden" name="period" value="<?= h($f['period']) ?>">
       <button class="sbtn<?= in_array($f['st'], ['can', 'redo'], true) ? ' pri' : '' ?>"<?= $f['can'] ? '' : ' disabled' ?>><?= $v === null ? 'この内容で作成' : '再作成' ?></button>
     </form>

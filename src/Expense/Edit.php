@@ -132,7 +132,7 @@ final class Edit
                 }
             }
         }
-        foreach (['role' => '役割', 'move' => '移動時間', 'trips' => '家との往復', 'toll' => '有料道路・駐車場'] as $k => $label) {
+        foreach (['role' => '役割', 'move' => '移動時間', 'trips' => '家との往復', 'toll' => '有料道路・駐車場', 'memo' => 'メモ'] as $k => $label) {
             if (!array_key_exists($k, $in)) {
                 continue;
             }

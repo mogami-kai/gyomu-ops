@@ -18,18 +18,10 @@ $hidden = static fn(array $e): string => '<input type="hidden" name="p" value="'
 $rows = [];
 foreach ($d['entries'] as $e) {
     $l = $e['line'];
-    if ($e['kind'] === 'unsub') {
-        $st = $e['nofile'] !== null ? 'ok' : 'unsub';
-        $why = $e['nofile'] !== null ? '申請不要：' . $e['nofile']['over_reason'] : '申請なし（' . Reminder::days($e['u']['days']) . ' 出勤）';
-        $rows[] = ['e' => $e, 'st' => $st, 'why' => $why, 'per' => Reminder::days($e['u']['days']), 'v' => null, 'sum' => null];
-        continue;
-    }
-    $done = ($l['mark']['state'] ?? '') === 'done';
-    $st = $e['st'] === 'done' ? 'done' : ($done ? 'ok' : ($l['hard'] !== [] ? 'ng' : 'chk'));
-    $why = in_array($st, ['ok', 'done'], true)
-        ? (($l['mark']['over_reason'] ?? '') !== '' ? (string) $l['mark']['over_reason'] : '')
-        : implode('・', array_unique(array_map([Prep::class, 'short'], array_column($e['issues'], 1))));
-    $rows[] = ['e' => $e, 'st' => $st, 'why' => $why, 'per' => $md($l['start']) . '〜' . $md($l['end']), 'v' => Edit::values($l), 'sum' => (int) $l['claim']];
+    $s = Prep::status($e);
+    $rows[] = $e['kind'] === 'unsub'
+        ? $s + ['e' => $e, 'per' => Reminder::days($e['u']['days']), 'v' => null, 'sum' => null]
+        : $s + ['e' => $e, 'per' => $md($l['start']) . '〜' . $md($l['end']), 'v' => Edit::values($l), 'sum' => (int) $l['claim']];
 }
 $ORD = ['unsub' => 0, 'ng' => 1, 'chk' => 2, 'ok' => 3, 'done' => 4];
 usort($rows, fn($a, $b) => [$a['e']['period'], $ORD[$a['st']], $a['e']['name']] <=> [$b['e']['period'], $ORD[$b['st']], $b['e']['name']]);
@@ -102,60 +94,69 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
 <?php if ($can): foreach ($rows as $r): $e = $r['e']; $l = $e['line']; ?>
 <template id="e-<?= h($e['id']) ?>">
   <div class="ed" data-for="<?= h($e['id']) ?>">
-    <form class="ed-in"><?= $hidden($e) ?>
-    <?php if ($e['kind'] === 'unsub'): ?>
-      <ul class="ed-iss"><li><b>申請なし</b><?= h(implode('・', array_map(fn($x) => $md($x), $e['u']['days']))) ?> 出勤（<?= h(implode('・', array_map(fn($x) => $x === 'ネーム' ? 'LINE ネーム' : '総合シフト', $e['u']['from'] ?? ['シフト']))) ?>）</li></ul>
-      <?php if ($e['pid'] === null): ?>
-        <p class="ed-note">氏名が人財台帳と照合されていないため承認できません。<a href="/names">氏名照合</a></p>
-      <?php else: ?>
-        <div class="ed-f"><label class="w2">申請不要の理由<input name="note" maxlength="200" required value="<?= h((string) ($e['nofile']['over_reason'] ?? '')) ?>" placeholder="例：欠勤のため"></label></div>
-      <?php endif; ?>
-    <?php else:
-      $kan = $l['area'] === '関信越';
-      $iss = array_merge(array_map(fn($s) => ['ng', $s], $l['hard']), array_map(fn($s) => ['chk', $s], $l['soft']));
-      $inn = Edit::inn($l);
-      $hotelRow = $l['hotel'] || Prep::stayed($l) || $l['hotels'] !== [] || $l['co_hotels'] !== [];
-      $askToll = (bool) preg_grep('/^特急と有料道路の内訳/u', $l['stop']) || ($l['toll_from'] ?? '') === '事務入力';
-      $askRole = $kan && ($l['role'] === '' || isset($l['role_conflict']) || ($l['role_from'] ?? '') === '事務入力');
-      $askMove = $l['hotel'] && !$kan;
-      $askTrips = !empty($l['lean']) && $l['hotel'];
-    ?>
-      <?php if ($iss !== []): ?><ul class="ed-iss"><?php foreach ($iss as [$k, $s]): $dt = Prep::detail($s); ?><li class="<?= $k ?>"><b><?= h(Prep::short($s)) ?></b><?= h($dt) ?></li><?php endforeach; ?></ul><?php endif; ?>
-      <p class="ed-meta">区間 <?= h(($l['origin'] ?: '—') . ' → ' . ($l['dest'] ?: '—')) ?><?= $l['oneway'] !== null ? '（片道 ' . number_format($l['oneway']) . '円）' : '' ?>・<?= h($l['source'] === 'shiftalk' ? 'シフトーク' : (!empty($l['old']) ? '旧様式' : ($l['source'] === 'both' ? 'フォーム・シフトーク' : 'フォーム'))) ?><?= $l['role'] !== '' ? '・' . h($l['role']) : '' ?><?= !empty($l['km']) ? '・車 ' . (int) $l['km'] . 'km' : '' ?></p>
-      <?php if ($e['pid'] === null): ?><p class="ed-note">氏名が人財台帳と照合されていないため、編集・承認できません。<a href="/names">氏名照合</a></p><?php endif; ?>
-      <div class="ed-f">
-        <?php if ($e['area'] === Store::UNKNOWN): ?><label>地域<select name="pref" required><option value="">選択</option><?php foreach (\App\Config::get('prefix') as $k => [$ar, $pf]): if ($k === '多') continue; ?><option value="<?= h($k) ?>"><?= h($ar . '・' . $pf) ?></option><?php endforeach; ?></select></label><?php endif; ?>
-        <?php if ($hotelRow): ?>
-          <label class="w2">ホテル名<input name="inn" maxlength="120" value="<?= h($inn['inn']) ?>"<?= $kan ? ' placeholder="必須（関信越）"' : '' ?>></label>
-          <label>支払区分<select name="paid_by"><?php foreach (Edit::PAY as $k => $w): ?><option value="<?= $k ?>"<?= $k === $inn['paid_by'] ? ' selected' : '' ?>><?= $w ?></option><?php endforeach; ?></select></label>
+    <div class="ed-g">
+    <div class="ed-box ed-input">
+      <h4>入力</h4>
+      <form class="ed-in"><?= $hidden($e) ?>
+      <?php if ($e['kind'] === 'unsub'): ?>
+        <?php if ($e['pid'] === null): ?>
+          <p class="ed-note">氏名が未照合のため承認できません。<a href="/names">氏名照合</a></p>
+        <?php else: ?>
+          <div class="ed-f"><label class="w2"><span>理由</span><input name="note" maxlength="200" required value="<?= h((string) ($e['nofile']['over_reason'] ?? '')) ?>" placeholder="申請不要の理由"></label></div>
         <?php endif; ?>
-        <?php if ($askMove): ?><label>移動時間（片道）<input name="move" maxlength="20" value="<?= h($l['move_raw']) ?>" placeholder="例：2.5h"></label><?php endif; ?>
-        <?php if ($askTrips): ?><label>家との往復<input name="trips" inputmode="numeric" value="<?= isset($l['trips']) ? (int) $l['trips'] : '' ?>" placeholder="1">回</label><?php endif; ?>
-        <?php if ($askToll): ?><label>うち有料道路・駐車場<input name="toll" inputmode="numeric" value="<?= isset($l['toll']) ? (int) $l['toll'] : '' ?>" placeholder="0">円</label><?php endif; ?>
-        <?php if ($askRole): ?><label>役割<select name="role"><option value=""></option><?php foreach (['ディレクター', 'クローザー', 'キャッチ'] as $rl): ?><option<?= $rl === $l['role'] ? ' selected' : '' ?>><?= $rl ?></option><?php endforeach; ?></select></label><?php endif; ?>
-      </div>
-      <?php if ($l['cands'] !== [] && !$l['picked']): ?>
-      <fieldset class="ed-pick"><legend>使用する申請</legend><?php foreach ($l['cands'] as $cd): ?><label><input type="radio" name="response_id" value="<?= h($cd['response_id']) ?>"<?= $cd['used'] ? ' checked' : '' ?>><?= h(date('n/j G:i', strtotime($cd['submitted_at']))) ?> 送信<?= $cd['old'] ? '（旧様式）' : '' ?>　<?= h($md($cd['start']) . '〜' . $md($cd['end'])) ?>　<?= number_format($cd['claim']) ?>円</label><?php endforeach; ?></fieldset>
+      <?php else:
+        $kan = $l['area'] === '関信越';
+        $inn = Edit::inn($l);
+        $hotelRow = $l['hotel'] || Prep::stayed($l) || $l['hotels'] !== [] || $l['co_hotels'] !== [];
+        $askToll = (bool) preg_grep('/^特急と有料道路の内訳/u', $l['stop']) || ($l['toll_from'] ?? '') === '事務入力';
+        $askRole = $kan && ($l['role'] === '' || isset($l['role_conflict']) || ($l['role_from'] ?? '') === '事務入力');
+        $askMove = $l['hotel'] && !$kan;
+        $askTrips = !empty($l['lean']) && $l['hotel'];
+      ?>
+        <?php if ($e['pid'] === null): ?><p class="ed-note">氏名が未照合のため編集・承認できません。<a href="/names">氏名照合</a></p><?php endif; ?>
+        <div class="ed-f">
+          <?php if ($e['area'] === Store::UNKNOWN): ?><label><span>地域</span><select name="pref" required><option value=""></option><?php foreach (\App\Config::get('prefix') as $k => [$ar, $pf]): if ($k === '多') continue; ?><option value="<?= h($k) ?>"><?= h($ar . '・' . $pf) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+          <?php if ($hotelRow): ?>
+            <label class="w2"><span>ホテル名<?= $kan ? '<i class="rq">*</i>' : '' ?></span><input name="inn" maxlength="120" value="<?= h($inn['inn']) ?>"></label>
+            <label><span>支払</span><select name="paid_by"><?php foreach (Edit::PAY as $k => $w): ?><option value="<?= $k ?>"<?= $k === $inn['paid_by'] ? ' selected' : '' ?>><?= $w ?></option><?php endforeach; ?></select></label>
+          <?php endif; ?>
+          <?php if ($askMove): ?><label><span>移動時間</span><input name="move" maxlength="20" value="<?= h($l['move_raw']) ?>" placeholder="2.5h"></label><?php endif; ?>
+          <?php if ($askTrips): ?><label><span>往復回数</span><input name="trips" inputmode="numeric" value="<?= isset($l['trips']) ? (int) $l['trips'] : '' ?>"></label><?php endif; ?>
+          <?php if ($askToll): ?><label><span>有料道路等</span><input name="toll" inputmode="numeric" value="<?= isset($l['toll']) ? (int) $l['toll'] : '' ?>"></label><?php endif; ?>
+          <?php if ($askRole): ?><label><span>役割</span><select name="role"><option value=""></option><?php foreach (['ディレクター', 'クローザー', 'キャッチ'] as $rl): ?><option<?= $rl === $l['role'] ? ' selected' : '' ?>><?= $rl ?></option><?php endforeach; ?></select></label><?php endif; ?>
+          <?php if ($e['pid'] !== null): ?><label class="w2"><span>メモ</span><input name="memo" maxlength="100" value="<?= h((string) ($l['fill']['memo'] ?? '')) ?>" placeholder="編集の根拠"></label><?php endif; ?>
+        </div>
+        <?php if ($l['cands'] !== [] && !$l['picked']): ?>
+        <fieldset class="ed-pick"><legend>使用する申請</legend><?php foreach ($l['cands'] as $cd): ?><label><input type="radio" name="response_id" value="<?= h($cd['response_id']) ?>"<?= $cd['used'] ? ' checked' : '' ?>><?= h(date('n/j G:i', strtotime($cd['submitted_at']))) ?> 送信<?= $cd['old'] ? '（旧様式）' : '' ?>　<?= h($md($cd['start']) . '〜' . $md($cd['end'])) ?>　<?= number_format($cd['claim']) ?>円</label><?php endforeach; ?></fieldset>
+        <?php endif; ?>
       <?php endif; ?>
-    <?php endif; ?>
-    </form>
-    <?php if ($l !== null): ?>
-    <div class="ed-r">
-      <span class="lbl">領収書</span>
-      <?php if ($l['receipts'] === []): ?><span class="sub">なし</span><?php endif; ?>
-      <?php foreach ($l['receipts'] as $f): ?><a href="/forms/files/<?= (int) $f['id'] ?>" target="_blank" rel="noopener"><?= h($f['kind'] . ' ' . ($f['amount'] !== null ? number_format($f['amount']) . '円' : '')) ?><?= $f['line'] ? '（LINE）' : '' ?></a><?php if ($f['line'] && $e['pid'] !== null): ?><button type="button" class="lk x" data-rdel="<?= (int) $f['id'] ?>" aria-label="<?= h($f['kind']) ?>の領収書を削除">削除</button><?php endif; ?><?php endforeach; ?>
-      <?php if ($e['pid'] !== null): ?>
-      <form class="ed-add" enctype="multipart/form-data">
-        <input type="hidden" name="person_id" value="<?= (int) $e['pid'] ?>"><input type="hidden" name="store" value="<?= h($e['store']) ?>"><input type="hidden" name="p" value="<?= h($e['period']) ?>">
-        <select name="kind" aria-label="種類"><?php foreach (['ホテル', 'タクシー', '新幹線・特急', '有料道路', 'その他'] as $k): ?><option><?= h($k) ?></option><?php endforeach; ?></select>
-        <input type="date" name="date" value="<?= h($l['start']) ?>" aria-label="利用日">
-        <input name="amount" inputmode="numeric" placeholder="金額" aria-label="金額">
-        <input type="file" name="file" accept="image/*,application/pdf" aria-label="領収書の画像">
-        <button type="button" class="sbtn sm" data-radd>追加</button>
       </form>
+      <?php if ($l !== null && $e['pid'] !== null): ?>
+      <div class="ed-r">
+        <span class="lbl">領収書</span>
+        <?php foreach ($l['receipts'] as $f): ?><span class="rc"><a href="/forms/files/<?= (int) $f['id'] ?>" target="_blank" rel="noopener"><?= h($f['kind'] . ($f['amount'] !== null ? ' ' . number_format($f['amount']) : '')) ?></a><?php if ($f['line']): ?><button type="button" class="x" data-rdel="<?= (int) $f['id'] ?>" aria-label="<?= h($f['kind']) ?>の領収書を削除">×</button><?php endif; ?></span><?php endforeach; ?>
+        <button type="button" class="lk" data-radd-open>＋追加</button>
+        <form class="ed-add" enctype="multipart/form-data" hidden>
+          <input type="hidden" name="person_id" value="<?= (int) $e['pid'] ?>"><input type="hidden" name="store" value="<?= h($e['store']) ?>"><input type="hidden" name="p" value="<?= h($e['period']) ?>">
+          <select name="kind" aria-label="種類"><?php foreach (['ホテル', 'タクシー', '新幹線・特急', '有料道路', 'その他'] as $k): ?><option><?= h($k) ?></option><?php endforeach; ?></select>
+          <input type="date" name="date" value="<?= h($l['start']) ?>" aria-label="利用日">
+          <input name="amount" inputmode="numeric" placeholder="金額" aria-label="金額">
+          <label class="sbtn sm fpick">画像<input type="file" name="file" accept="image/*,application/pdf" aria-label="領収書の画像" hidden></label>
+          <button type="button" class="sbtn sm" data-radd>追加</button>
+        </form>
+      </div>
       <?php endif; ?>
     </div>
-    <?php endif; ?>
+    <div class="ed-box ed-rep">
+      <h4>確認事項</h4>
+      <?php if ($e['kind'] === 'unsub'): ?>
+        <ul class="ed-iss"><li class="ng"><b>申請なし</b><?= h(implode('・', array_map(fn($x) => $md($x), $e['u']['days']))) ?> 出勤（<?= h(implode('・', array_map(fn($x) => $x === 'ネーム' ? 'LINE ネーム' : '総合シフト', $e['u']['from'] ?? ['シフト']))) ?>）</li></ul>
+      <?php else: $iss = array_merge(array_map(fn($s) => ['ng', $s], $l['hard']), array_map(fn($s) => ['chk', $s], $l['soft'])); ?>
+        <?php if ($iss !== []): ?><ul class="ed-iss"><?php foreach ($iss as [$k, $s]): ?><li class="<?= $k ?>"><b><?= h(Prep::short($s)) ?></b><?= h(Prep::detail($s)) ?></li><?php endforeach; ?></ul><?php else: ?><p class="ed-none">なし</p><?php endif; ?>
+        <p class="ed-meta">区間 <?= h(($l['origin'] ?: '—') . ' → ' . ($l['dest'] ?: '—')) ?><?= $l['oneway'] !== null ? '（片道 ' . number_format($l['oneway']) . '円）' : '' ?>・<?= h($l['source'] === 'shiftalk' ? 'シフトーク' : (!empty($l['old']) ? '旧様式' : ($l['source'] === 'both' ? 'フォーム・シフトーク' : 'フォーム'))) ?><?= $l['role'] !== '' ? '・' . h($l['role']) : '' ?><?= !empty($l['km']) ? '・車 ' . (int) $l['km'] . 'km' : '' ?></p>
+      <?php endif; ?>
+    </div>
+    </div>
     <div class="ed-b"><span class="ed-msg" role="alert"></span><button type="button" class="sbtn" data-cancel>キャンセル</button><?php if ($e['pid'] !== null || ($e['kind'] !== 'unsub' && $e['area'] === Store::UNKNOWN)): ?><button type="button" class="sbtn pri" data-done><?= $e['kind'] === 'unsub' ? '申請不要として承認' : '完了' ?></button><?php endif; ?></div>
   </div>
 </template>

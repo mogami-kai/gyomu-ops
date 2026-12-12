@@ -36,6 +36,29 @@ final class Prep
         self::json(fn() => Edit::save(Http::post('p'), Http::post('id'), $_POST, Http::post('approve', '1') === '1'));
     }
 
+    /** 経費一覧の Excel（期間指定）。3ファイル以外の用途（社内の精算・集計など）に使う */
+    public static function export(): void
+    {
+        [$from, $to] = [Http::query('from'), Http::query('to')];
+        foreach ([$from, $to] as $x) {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $x) || !checkdate((int) substr($x, 5, 2), (int) substr($x, 8, 2), (int) substr($x, 0, 4))) {
+                throw new \App\Web\UserError('期間を日付で指定してください');
+            }
+        }
+        if ($from > $to || strtotime($to) - strtotime($from) > 366 * 86400) {
+            throw new \App\Web\UserError('期間は開始日から1年以内で指定してください');
+        }
+        $rows = P::exportRows($from, $to, date('Y-m-d'));
+        $name = '経費一覧_' . str_replace('-', '', $from) . '-' . str_replace('-', '', $to) . '.xlsx';
+        $tmp = tempnam(sys_get_temp_dir(), 'exp');
+        \App\Util\XlsxWriter::write($tmp, '経費一覧', P::EXPORT_HEAD, $rows, [10, 14, 30, 8, 7, 7, 6, 9, 9, 9, 9, 6, 10, 12, 10, 9, 40, 30]);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($name));
+        header('Content-Length: ' . filesize($tmp));
+        readfile($tmp);
+        @unlink($tmp);
+    }
+
     /** 承認の取消（1行） */
     public static function undo(): void
     {

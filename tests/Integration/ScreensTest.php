@@ -6,6 +6,7 @@ namespace Tests\Integration;
 use App\Db;
 use App\Expense\Reminder;
 use App\Forms\FormInbox;
+use App\Import\Importer;
 use App\People\Ledger;
 use App\Web\Controllers\Files;
 use App\Web\Controllers\Shift;
@@ -13,6 +14,15 @@ use App\Web\Controllers\Shift;
 /** 画面の数え方（人は架空） */
 final class ScreensTest extends DbTestCase
 {
+    private function shift(array $rows): void
+    {
+        $csv = "12月,,,,,," . implode(',', array_fill(0, 31, '')) . "\n従業員名,,,,,," . implode(',', range(1, 31)) . "\n";
+        foreach ($rows as $name => $cells) {
+            $csv .= $name . ',docomo,フロンチャー,,,,' . implode(',', array_replace(array_fill(0, 31, ''), $cells)) . "\n";
+        }
+        Importer::import('総合シフト - 12月.csv', $csv);
+    }
+
     public function testReturnTextSpeaksToTheStaffNotTheOffice(): void
     {
         $t = Reminder::returnText(['name' => '西田 翔', 'store' => 'ビックカメラ 立川店', 'source' => 'form', 'stop' => [

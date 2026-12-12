@@ -597,14 +597,13 @@ body.std.dropping::after{content:'ドロップして取込';position:fixed;inset
 }
 
 /* 経費一覧（12/12 改）：承認前・承認済のタブ。数のセルをその場で編集し、完了で承認 */
-.std .sheet .l{grid-template-columns:28px 96px minmax(120px,1.4fr) 96px 48px 68px 60px 76px 64px 48px 72px 76px 84px minmax(150px,2fr) 84px;padding:0 12px}
-.std .sheet>.lh,.std .sheet>.list{min-width:1220px}
+.std .sheet .l{grid-template-columns:28px 96px minmax(150px,1fr) 96px 48px 68px 60px 76px 64px 48px 72px 76px 84px 84px;padding:0 12px}
+.std .sheet>.lh,.std .sheet>.list{min-width:1080px}
 .std .l>.c-n{text-align:right;font-variant-numeric:tabular-nums}
 .std .lh.l>.num{text-align:right}
 .std .l>.c-sum{font-weight:600}
 .std .l>.c-n.fx{color:var(--navy);font-weight:600}
 .std .row.l>.c-name{font-weight:600}
-.std .l>.c-why{color:var(--ink)}
 .std .l>.c-op{display:flex;align-items:center;gap:0;padding:0 4px}
 .std .lk{border:0;background:none;color:var(--navy);font:inherit;font-size:13px;padding:0 6px;cursor:pointer;text-decoration:underline;line-height:inherit}
 .std .lk:disabled{color:var(--sub);cursor:default}

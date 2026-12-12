@@ -51,7 +51,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
     <button type="button" class="sbtn obtn" data-tpl="t-out" aria-label="出力（3ファイル）">出力<?= $todo ? '<span class="cnt">' . $todo . '</span>' : '' ?></button>
   </div>
   <div class="sheet">
-  <div class="lh l"><span class="c-sel"><?php if ($can): ?><input type="checkbox" id="pickAll" aria-label="表示中の承認推奨をすべて選択"><?php endif; ?></span><span class="c-name">氏名</span><span>店舗</span><span>期間</span><?php foreach ($F as $w): ?><span class="num"><?= $w ?></span><?php endforeach; ?><span class="num">合計</span><span>状況</span><span>確認事項</span><span></span></div>
+  <div class="lh l"><span class="c-sel"><?php if ($can): ?><input type="checkbox" id="pickAll" aria-label="表示中の承認推奨をすべて選択"><?php endif; ?></span><span class="c-name">氏名</span><span>店舗</span><span>期間</span><?php foreach ($F as $w): ?><span class="num"><?= $w ?></span><?php endforeach; ?><span class="num">合計</span><span>状況</span><span></span></div>
   <div class="list" id="list">
   <?php $wk = null; foreach ($rows as $r): $e = $r['e']; $l = $e['line'];
     if ($wk !== $e['period']): $wk = $e['period']; $w = $weekOf[$wk] ?? null; ?>
@@ -69,8 +69,7 @@ $F = ['days' => '日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タ�
       <span class="c-n<?= $ed && ($l['fill'][$k] ?? '') !== '' ? ' fx' : '' ?>"<?= $ed ? ' data-f="' . $k . '" data-v="' . (int) $v . '"' : '' ?>><?= $k === 'days' && $r['v'] === null ? count($e['u']['days']) : $num($v) ?></span>
       <?php endforeach; ?>
       <span class="c-n c-sum"><?= $r['sum'] === null ? '' : number_format($r['sum']) ?></span>
-      <span class="c-st"><span class="pill <?= $pc ?>"><?= $pw ?></span></span>
-      <span class="c-why" title="<?= h($r['why']) ?>"><?= h($r['why']) ?></span>
+      <span class="c-st"><span class="pill <?= $pc ?>"<?= $r['why'] !== '' ? ' title="' . h($r['why']) . '"' : '' ?>><?= $pw ?></span></span>
       <span class="c-op"><?php if ($can): ?><button type="button" class="lk" data-edit="<?= h($e['id']) ?>">編集</button><?php if ($tab === 'done' && $r['st'] === 'ok'): ?><button type="button" class="lk" data-undo="<?= h($e['period'] . '|' . $e['id']) ?>">取消</button><?php endif; ?><?php endif; ?></span>
     </div>
   <?php endforeach; ?>

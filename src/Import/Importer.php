@@ -25,7 +25,7 @@ final class Importer
     public static function import(string $fileName, string $bytes): array
     {
         if ($bytes === '' || strlen($bytes) > self::MAX_BYTES) {
-            throw new UserError('ファイルが空か大きすぎます（20MB まで）');
+            throw new UserError('ファイルが空か容量超過です（20MB まで）');
         }
         if (LineReports::looks($bytes)) {
             return self::line($fileName, $bytes);
@@ -38,7 +38,7 @@ final class Importer
             }
         }
         if ($found === []) {
-            throw new UserError('「' . $fileName . '」が何か分かりませんでした。シフトーク・フォームの回答のシート・交通費集計（旧フォーム）・スタッフ情報・総合シフト・LINE のトーク履歴のどれかを置いてください');
+            throw new UserError('「' . $fileName . '」の種類を判別できませんでした。シフトーク・フォーム回答シート・交通費集計（旧フォーム）・スタッフ情報・総合シフト・LINE トーク履歴のいずれかを取り込んでください');
         }
         if (count($found) === 1) {
             return self::one($fileName, $bytes, $found[0][0], $found[0][1]);
@@ -77,7 +77,7 @@ final class Importer
         $shown = $sheet === '' ? $fileName : $fileName . '（' . $sheet . '）';
         $dup = Db::one('SELECT id, created_at FROM imports WHERE kind = ? AND sha256 = ?', [$kind, $sha]);
         if ($dup !== null) {
-            throw new UserError('「' . $shown . '」は ' . date('n/j G:i', strtotime($dup['created_at'])) . ' に取り込み済みです（同じ中身）');
+            throw new UserError('「' . $shown . '」は ' . date('n/j G:i', strtotime($dup['created_at'])) . ' に取込済です（同一内容）');
         }
         $fileName = $shown;
         // スタッフ情報はログインPW・生年月日などが入っているので、元のファイルは残さない（名前・コード・読みだけ使う）

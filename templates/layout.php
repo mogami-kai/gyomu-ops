@@ -15,7 +15,7 @@
 <?php $cls = array_filter(['std', $bare ? 'bare' : '', !$bare && !Auth::can('edit') ? 'ro' : '']); ?>
 <body<?= $cls ? ' class="' . implode(' ', $cls) . '"' : '' ?>>
 <header class="top">
-  <a class="brand" href="/">TL 回収</a>
+  <a class="brand" href="/prep">TL 回収</a>
   <?php if (!$bare): ?>
   <button type="button" class="nav-btn" aria-controls="site-nav" aria-expanded="false" aria-label="メニュー">☰</button>
   <nav class="nav" id="site-nav" aria-label="メニュー">
@@ -37,7 +37,7 @@
   <span class="fresh"><?= h($freshness) ?></span>
   <div class="hact">
     <?php if (Auth::can('edit')): ?>
-    <form method="post" action="/imports" enctype="multipart/form-data" id="imp"><?= csrf_field() ?><input type="hidden" name="back" value="<?= h((string) ($_SERVER['REQUEST_URI'] ?? '/')) ?>"><label class="hbtn" title="Excel・CSV・LINE のトーク履歴を置く（いくつでも。種類はアプリが見分ける。同じファイルを何度入れても重ならない。画面にドラッグしても入る）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 4.5 5.3 9.7a1.4 1.4 0 0 0 2 2l5.4-5.4a2.8 2.8 0 0 0-4-4L3.3 7.7a4.2 4.2 0 0 0 6 6l4.2-4.2"/></svg><span class="w">取り込む</span><input type="file" name="files[]" multiple hidden data-submit></label></form>
+    <form method="post" action="/imports" enctype="multipart/form-data" id="imp"><?= csrf_field() ?><input type="hidden" name="back" value="<?= h((string) ($_SERVER['REQUEST_URI'] ?? '/')) ?>"><label class="hbtn" title="Excel・CSV・LINE トーク履歴を取り込みます（複数可・種類は自動判別・重複は除外・画面へのドラッグ可）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 4.5 5.3 9.7a1.4 1.4 0 0 0 2 2l5.4-5.4a2.8 2.8 0 0 0-4-4L3.3 7.7a4.2 4.2 0 0 0 6 6l4.2-4.2"/></svg><span class="w">取込</span><input type="file" name="files[]" multiple hidden data-submit></label></form>
     <?php endif; ?>
     <?php $ls = \App\Import\LineAsk::state(); ?>
     <form method="post" action="/line/ask" id="lask"><?= csrf_field() ?><button class="hbtn line <?= h($ls['st']) ?>" title="<?= h($ls['title']) ?>"<?= $ls['st'] === 'wait' || !Auth::can('edit') ? ' disabled' : '' ?>><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg><span class="w"><?= h($ls['word']) ?></span></button></form>

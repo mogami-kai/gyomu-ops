@@ -10,7 +10,7 @@ use App\Forms\FormInbox;
 use App\Import\Importer;
 use App\People\Ledger;
 
-/** 選んだ行をまとめて確認済に（12/12）。確認待ちだけが確定し、不備・未提出・確認済はそのまま（架空の人） */
+/** 選んだ行の一括承認（12/12）。承認推奨だけが承認され、不備・未提出・承認済は対象外（架空の人） */
 final class BulkConfirmTest extends DbTestCase
 {
     private const P = '2026-12-2';
@@ -63,11 +63,22 @@ final class BulkConfirmTest extends DbTestCase
         $this->assertSame(2, $r['skip'], '不備の行と、無い行は数えて飛ばす。形の違う物は数えない');
         $this->assertSame(['done', Prep::BULK], [$this->line('上田 空')['mark']['state'], $this->line('上田 空')['mark']['over_reason']]);
         $this->assertNull($this->line('岡 陸')['mark']);
-        $log = Db::all("SELECT what, before_value, after_value FROM change_log WHERE week_key = ? AND what = '確認の印'", [self::P]);
-        $this->assertSame([['what' => '確認の印', 'before_value' => '確認前', 'after_value' => '確認済（' . Prep::BULK . '）']], $log);
+        $log = Db::all("SELECT what, before_value, after_value FROM change_log WHERE week_key = ? AND what = '承認'", [self::P]);
+        $this->assertSame([['what' => '承認', 'before_value' => '承認前', 'after_value' => '承認済（' . Prep::BULK . '）']], $log);
 
         $again = Prep::confirmMany([$this->item('上田 空')]);
         $this->assertSame([[], 1], [$again['done'], $again['skip']], '確認済をもう一度送っても重ねない');
+    }
+
+    public function testRowsWithoutIssuesCanAlsoBeApproved(): void
+    {
+        Ledger::add('森 奏');
+        $this->travel('r3', '森 奏', 'ビックカメラ 立川店');
+        $mori = $this->line('森 奏');
+        $this->assertSame([[], []], [$mori['hard'], $mori['soft']], '確認事項の無い行');
+        $r = Prep::confirmMany([$this->item('森 奏')]);
+        $this->assertSame(['森 奏'], array_column($r['done'], 'name'), '確認事項が無くても承認の印を付ける（承認前から承認済へ）');
+        $this->assertSame('done', $this->line('森 奏')['mark']['state']);
     }
 
     public function testUndoReturnsOnlyBulkMarks(): void

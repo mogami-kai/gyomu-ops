@@ -50,11 +50,11 @@ final class Templates
     public static function put(string $key, string $tmp): void
     {
         if (!isset(self::LABELS[$key])) {
-            throw new UserError('どのひな形か分かりません');
+            throw new UserError('ひな形の種類を判別できません');
         }
         $size = (int) @filesize($tmp);
         if ($size <= 0 || $size > self::MAX) {
-            throw new UserError('ファイルが空か、大きすぎます（15MB まで）');
+            throw new UserError('ファイルが空か容量超過です（15MB まで）');
         }
         $z = new \ZipArchive();
         if ($z->open($tmp) !== true || $z->locateName('xl/workbook.xml') === false) {

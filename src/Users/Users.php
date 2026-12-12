@@ -12,8 +12,8 @@ use App\Web\UserError;
  */
 final class Users
 {
-    public const ROLES = ['office' => '事務', 'view' => '見るだけ', 'admin' => '管理者'];
-    public const ROLE_NOTE = ['office' => '見る・直す・ファイルを作る', 'view' => '見るだけ（変えられない）', 'admin' => '全部と利用者の管理'];
+    public const ROLES = ['office' => '事務', 'view' => '閲覧のみ', 'admin' => '管理者'];
+    public const ROLE_NOTE = ['office' => '閲覧・編集・承認・ファイル作成', 'view' => '閲覧のみ（変更不可）', 'admin' => '全機能と利用者管理'];
     public const INVITE_DAYS = 7;
     public const TOKEN_DAYS = 30;
     public const MIN_PASSWORD = 10;
@@ -36,7 +36,7 @@ final class Users
             throw new UserError('ログインID は半角の英数字にしてください（3〜40字。. _ - も使える）');
         }
         if ($name === '' || mb_strlen($name) > 80) {
-            throw new UserError('名前を入れてください');
+            throw new UserError('氏名を入力してください');
         }
         if (!isset(self::ROLES[$role])) {
             throw new UserError('役割を選んでください');

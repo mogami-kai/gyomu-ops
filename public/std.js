@@ -2,269 +2,251 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const csrf = () => $('input[name="_csrf"]')?.value || '';
-  const yen = (n) => '¥' + Number(n).toLocaleString('ja-JP');
 
-  // 経費：月を変えたら同じ画面のまま（地域は持ち回る）
-  $('#month')?.addEventListener('change', (e) => {
-    const s = e.target;
-    location.href = `${s.dataset.month}?m=${encodeURIComponent(s.value)}${s.dataset.area ? '&area=' + encodeURIComponent(s.dataset.area) : ''}`;
+  // 経費：月を変えたら同じ画面のまま
+  document.addEventListener('change', (e) => {
+    if (e.target.id !== 'month') return;
+    location.href = `${e.target.dataset.month}?m=${encodeURIComponent(e.target.value)}`;
   });
 
-  // 右から開く明細（経費の行・出力）
+  // 右から開く枠（出力）
   let cur = null;
   let opener = null;
-  const dr = $('#dr');
+  const dr = () => $('#dr');
   const showDr = (frag, id) => {
-    dr.replaceChildren(frag);
-    for (const v of $$('input[name="view"]', dr)) v.value = $('#prep')?.dataset.view || '';
-    for (const v of $$('input[name="farea"]', dr)) v.value = $('#prep')?.dataset.area || '';
-    dr.hidden = false; $('#bd').hidden = false;
-    requestAnimationFrame(() => { dr.classList.add('in'); $('#bd').classList.add('in'); });
+    const d = dr();
+    d.replaceChildren(frag);
+    d.hidden = false; $('#bd').hidden = false;
+    requestAnimationFrame(() => { d.classList.add('in'); $('#bd').classList.add('in'); });
     document.body.style.overflow = 'hidden';
-    $('.x', dr)?.focus();
+    $('.x', d)?.focus();
     cur = id;
   };
   const closeDr = () => {
-    if (!dr) return;
-    dr.classList.remove('in'); $('#bd').classList.remove('in');
-    dr.hidden = true; $('#bd').hidden = true; cur = null;
+    const d = dr();
+    if (!d) return;
+    d.classList.remove('in'); $('#bd').classList.remove('in');
+    d.hidden = true; $('#bd').hidden = true; cur = null;
     document.body.style.overflow = '';
-    if (/^#d[0-9a-f]{10}$/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
     if (opener && document.contains(opener)) opener.focus();
   };
-
-  // クリップボードが使えない画面では、選んでコピーする方法に切り替える
-  const copyText = (ta) => (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject(new Error('no clipboard'))).catch(() => {
-    ta.focus(); ta.select();
-    if (!document.execCommand('copy')) throw new Error('copy');
-  });
-  const remember = (items) => {
-    if (!items.length) return Promise.resolve(null);
-    const fd = new FormData();
-    fd.append('_csrf', csrf());
-    for (const it of items) fd.append('items[]', it);
-    return fetch('/prep/remind', { method: 'POST', body: fd, credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
+  const openTpl = (id) => {
+    const t = document.getElementById(id);
+    if (!t) return false;
+    showDr(t.content.cloneNode(true), id);
+    return true;
   };
 
-  const prep = $('#prep');
-  if (prep) {
-    const st0 = new URLSearchParams(location.search).get('st');
-    const F = { q: '', week: 'all', st: ['open', 'unsub', 'ok', 'all'].includes(st0) ? st0 : 'open', by: '', file: '', view: prep.dataset.view, area: prep.dataset.area || '' };
-    const OPEN = ['ng', 'chk', 'unsub'];
-    const list = () => $(F.view === 'hotel' ? '#lHotel' : '#lTravel');
-    const rows = () => $$('.row', list());
-    const inScope = (r) => (!F.area || r.dataset.area === F.area) && (F.week === 'all' || r.dataset.week === F.week) && (!F.q || r.dataset.q.includes(F.q));
-    const match = (st) => F.st === 'all' || (F.st === 'open' ? OPEN.includes(st) : F.st === 'ok' ? st === 'ok' || st === 'done' : st === F.st);
-    const byOk = (r) => !F.by || r.dataset.by === F.by || r.dataset.by === 'both';
-    const fileOk = (r) => r.dataset.block === '1' && r.dataset.files.split(' ').includes(F.file);
-    const want = (r) => byOk(r) && (F.file ? fileOk(r) : OPEN.includes(r.dataset.st));
+  // 画面の下の知らせ（元に戻すつき）
+  const toast = (msg, ok = true, undo = null) => {
+    let t = $('#toast');
+    if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+    t.className = `toast ${ok ? 'ok' : 'error'}`;
+    t.replaceChildren(Object.assign(document.createElement('span'), { textContent: msg }));
+    if (undo) {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: '元に戻す' });
+      b.addEventListener('click', () => { b.disabled = true; undo(); });
+      t.append(b);
+    }
+    t.hidden = false;
+    clearTimeout(t._h);
+    t._h = setTimeout(() => { t.hidden = true; }, undo ? 10000 : 6000);
+  };
+  const post = (url, fd) => {
+    fd.set('_csrf', csrf());
+    return fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then((r) => r.json())
+      .catch(() => ({ ok: false, msg: '処理できませんでした。画面を更新して再度お試しください' }));
+  };
 
-    // 催促：選んだ行から、自社あて1つ・パートナー会社ごとに1つの文
+  if ($('#prep')) {
+    const F = { tab: 'open', q: '', week: '', store: '' };
+    const rows = () => $$('#list .row');
+    const inScope = (r) => (!F.week || r.dataset.week === F.week) && (!F.store || r.dataset.store === F.store) && (!F.q || r.dataset.q.includes(F.q));
+    const fileHit = (r) => F.file && ['ng', 'unsub'].includes(r.dataset.st) && r.dataset.files.split(' ').includes(F.file);
+
     const bar = () => {
-      const on = $$('.pick:checked');
-      const n = new Set(on.map((c) => c.dataset.who)).size;
-      $('#rbar').hidden = n === 0;
-      $('#rcount').textContent = `${n}名を選択中`;
-      for (const [id, k] of [['#okBtn', 'ok'], ['#remBtn', 'ask']]) {
-        const c = on.filter((x) => x.dataset[k] !== undefined).length;
-        $(id).disabled = c === 0;
-        $('.cnt', $(id)).textContent = c || '';
-      }
+      const on = $$('.pick:checked').filter((c) => !c.closest('.row').hidden);
+      $('#rbar').hidden = on.length === 0;
+      $('#rcount').textContent = `${on.length}件を選択中`;
+      $('.cnt', $('#okBtn')).textContent = on.length || '';
+      const all = $$('.pick').filter((c) => !c.closest('.row').hidden);
+      const pa = $('#pickAll');
+      if (pa) { pa.checked = all.length > 0 && all.every((c) => c.checked); pa.disabled = all.length === 0; }
     };
     const render = () => {
-      $('#lTravel').hidden = F.view !== 'travel';
-      $('#lHotel').hidden = F.view !== 'hotel';
-      for (const b of $$('button[data-view]', prep)) b.setAttribute('aria-selected', String(b.dataset.view === F.view));
-      for (const b of $$('.chips button')) b.setAttribute('aria-pressed', String(b.dataset.st === F.st && !F.file));
+      for (const b of $$('button[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === F.tab));
+      $('#prep').dataset.tab = F.tab;
+      const k = { open: 0, done: 0 };
       let n = 0;
-      const k = { open: 0, unsub: 0, ok: 0, all: 0 };
-      const pay = [0, 0, 0];
       for (const r of rows()) {
         const scope = inScope(r);
-        const hit = scope && byOk(r) && (F.file ? fileOk(r) : match(r.dataset.st));
+        if (scope) k[r.dataset.tab]++;
+        const hit = F.file ? fileHit(r) : scope && r.dataset.tab === F.tab;
         r.hidden = !hit;
+        if (!hit) { const c = $('.pick', r); if (c) c.checked = false; }
         if (hit) n++;
-        if (scope && byOk(r)) {
-          const st = r.dataset.st;
-          k.all++;
-          if (OPEN.includes(st)) k.open++;
-          if (st === 'unsub') k.unsub++;
-          if (st === 'ok' || st === 'done') k.ok++;
-        }
-        if (scope && r.dataset.pay) r.dataset.pay.split(',').forEach((v, i) => { pay[i] += Number(v); });
       }
-      for (const g of $$('.gh', list())) g.hidden = !rows().some((r) => !r.hidden && r.dataset.week === g.dataset.week);
-      for (const v of ['travel', 'hotel']) {
-        const c = $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => inScope(r) && want(r)).length;
-        $(`[data-cnt="${v}"]`).textContent = c || '';
-      }
-      for (const x of $$('[data-n]', prep)) x.textContent = k[x.dataset.n] ? String(k[x.dataset.n]) : '';
-      $('#fBy').value = F.by;
-      const p = $('#payer');
-      p.hidden = F.view !== 'hotel';
-      $('[data-pay="all"]', p).textContent = yen(pay[0] + pay[1] + pay[2]);
-      pay.forEach((v, i) => { $(`[data-pay="${i}"]`, p).textContent = yen(v); });
+      for (const g of $$('#list .gh')) g.hidden = !rows().some((r) => !r.hidden && r.dataset.week === g.dataset.week);
+      for (const x of $$('[data-cnt]')) x.textContent = k[x.dataset.cnt] || '';
+      $('#q').value = F.q; $('#fWeek').value = F.week; $('#fStore').value = F.store;
       const empty = $('#empty');
       empty.hidden = n > 0;
-      empty.textContent = rows().length === 0 ? (F.view === 'hotel' ? 'この月に泊まった申請はありません。' : 'この月の申請はまだありません。') : F.file ? 'このファイルを止めている行は、もう一方のタブにあります。' : (F.st === 'open' && !F.by ? '要対応はありません。' : '該当する行はありません。');
+      empty.textContent = rows().length === 0 ? '当月の申請はありません。' : F.file ? '該当する行はありません。' : (F.tab === 'open' ? '承認前の行はありません。' : '承認済の行はありません。');
       $('.lh.l').hidden = n === 0;
       bar();
     };
-    const setView = (v) => {
-      F.view = v; prep.dataset.view = v;
-      const u = new URL(location.href);
-      if (v === 'hotel') u.searchParams.set('v', 'hotel'); else u.searchParams.delete('v');
-      history.replaceState(null, '', u.pathname + u.search + (cur ? `#${cur}` : ''));
+
+    // 画面を移らずに一覧を新しくする（保存・承認のあと）
+    const refresh = () => fetch(location.pathname + location.search, { credentials: 'same-origin' }).then((r) => r.text()).then((html) => {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const pg = doc.getElementById('pg');
+      if (!pg) { location.reload(); return; }
+      const y = window.scrollY;
+      const x = $('.sheet')?.scrollLeft || 0;
+      $('#pg').replaceWith(pg);
       render();
-    };
-
-    // 次の要対応：いま見ている一覧の順で、開いた行の次
-    const nextOpen = (from) => {
-      const ids = rows().filter(inScope).filter((r) => OPEN.includes(r.dataset.st)).map((r) => r.dataset.id);
-      const all = rows().map((r) => r.dataset.id);
-      const at = all.indexOf(from);
-      return ids.find((id) => all.indexOf(id) > at && id !== from) || ids.find((id) => id !== from) || null;
-    };
-    // 出力（3つのファイル）の一覧と、ファイルごとの中身
-    const openTpl = (id) => {
-      const t = document.getElementById(id);
-      if (!t) return false;
-      showDr(t.content.cloneNode(true), id);
-      return true;
-    };
-    const fill = (id) => {
-      const t = document.getElementById(`t-${id}`);
-      if (!t) return false;
-      showDr(t.content.cloneNode(true), id);
-      const nx = $('[data-next]', dr);
-      if (nx && !nextOpen(id)) { nx.disabled = true; nx.textContent = '要対応はありません'; }
-      if (location.hash !== `#${id}`) history.replaceState(null, '', `${location.pathname}${location.search}#${id}`);
-      return true;
-    };
-
-    const markReminded = (items, at) => {
-      for (const it of items) {
-        const [who, period, kind] = it.split('|');
-        const r = $$(`${kind === 'hotel' ? '#lHotel' : '#lTravel'} .row`).find((x) => x.dataset.who === who && x.dataset.week === period);
-        const s = r && $('.rem', r);
-        if (s) s.textContent = at;
-      }
-    };
-    // 催促の記録は「送った」を押したときだけ残す（コピーしただけでは送ったか分からない）
-    const sentBtn = (after, items) => {
-      if (after.nextElementSibling && after.nextElementSibling.dataset.sent !== undefined) return;
-      const s = document.createElement('button');
-      s.type = 'button'; s.className = 'sbtn sm pri'; s.dataset.sent = ''; s.textContent = 'LINE に送った';
-      s.addEventListener('click', () => {
-        s.disabled = true;
-        remember(items).then((res) => {
-          if (res && res.at) { markReminded(items, res.at); s.textContent = `催促の記録を残した（${res.at}）`; } else { s.disabled = false; s.textContent = '記録できなかった。もう一度押す'; }
-        });
-      });
-      after.after(s);
-    };
-    const compose = () => {
-      const groups = new Map();
-      for (const c of $$('.pick:checked[data-ask]')) {
-        const key = c.dataset.co || '';
-        if (!groups.has(key)) groups.set(key, { travel: [], hotel: [], items: [], labels: new Set() });
-        const g = groups.get(key);
-        g[c.dataset.kind].push(`・${c.dataset.name.replace(/[ 　]+/g, '　')}さん　${c.dataset.ask}`);
-        g.items.push(`${c.dataset.who}|${c.dataset.period}|${c.dataset.kind}|${c.dataset.pid}`);
-        g.labels.add(c.dataset.plabel);
-      }
-      const out = [];
-      for (const [co, g] of groups) {
-        const head = `${[...g.labels].join('・')}の交通費・宿泊費について、下記の提出・訂正が必要です。`;
-        const body = [g.travel.length ? `【交通費】\n${g.travel.join('\n')}` : '', g.hotel.length ? `【宿泊費】\n${g.hotel.join('\n')}` : ''].filter(Boolean).join('\n');
-        const text = co
-          ? `お世話になっております。TRENDLINKS です。\n${head}\n\n${body}\n\nご本人へお伝えいただけますでしょうか。よろしくお願いいたします。`
-          : `お疲れ様です。\n${head}\n\n${body}\n\nフォームから送ってください。よろしくお願いします。`;
-        out.push({ to: co ? `${co} あて` : '自社スタッフあて', text, items: g.items });
-      }
-      return out;
-    };
-    const openRemind = () => {
-      const frag = $('#t-remind').content.cloneNode(true);
-      const body = $('#remBody', frag);
-      compose().forEach((g, i) => {
-        const sec = document.createElement('section');
-        sec.className = 'sec';
-        const h = document.createElement('h3'); h.textContent = g.to;
-        const ta = document.createElement('textarea'); ta.id = `rem-${i}`; ta.rows = Math.min(14, g.text.split('\n').length + 1); ta.value = g.text;
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'sbtn pri'; b.textContent = 'コピー';
-        b.addEventListener('click', () => {
-          copyText(ta).then(() => { b.textContent = 'コピーしました'; sentBtn(b, g.items); })
-            .catch(() => { ta.select(); b.textContent = '選んだ文を ⌘C でコピー'; sentBtn(b, g.items); });
-        });
-        const btns = document.createElement('div'); btns.className = 'btns'; btns.append(b);
-        sec.append(h, ta, btns);
-        body.append(sec);
-      });
-      opener = $('#remBtn');
-      showDr(frag, 'remind');
-    };
-
-    $('#q').addEventListener('input', (e) => { F.q = e.target.value.trim().toLowerCase(); render(); });
-    $('#fBy').addEventListener('change', (e) => { F.by = e.target.value; if (F.by) { F.st = 'open'; F.file = ''; } render(); });
-    $('#fWeek').addEventListener('change', (e) => { F.week = e.target.value; render(); });
-    $('#fArea').addEventListener('change', (e) => {
-      const u = new URL(location.href);
-      if (e.target.value) u.searchParams.set('area', e.target.value); else u.searchParams.delete('area');
-      location.href = u.pathname + u.search;
+      window.scrollTo(0, y);
+      if ($('.sheet')) $('.sheet').scrollLeft = x;
     });
-    prep.addEventListener('change', (e) => { if (e.target.classList.contains('pick')) bar(); });
-    $('#remBtn').addEventListener('click', openRemind);
-    // まとめて確認済に（確認待ちの行だけ。画面の上の「元に戻す」で取り消せる）
-    $('#okBtn').addEventListener('click', () => {
-      const f = document.createElement('form');
-      f.method = 'post'; f.action = '/prep/ok'; f.hidden = true;
-      const add = (k, v) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i); };
-      add('_csrf', csrf()); add('view', F.view); add('farea', F.area);
-      for (const c of $$('.pick:checked[data-ok]')) add('items[]', c.dataset.ok);
-      document.body.append(f);
-      $('#okBtn').disabled = true;
-      f.submit();
-    });
-    $('#remClr').addEventListener('click', () => { $$('.pick:checked').forEach((c) => { c.checked = false; }); bar(); });
+    const done = (res) => {
+      if (!res.ok) { toast(res.msg, false); return Promise.resolve(false); }
+      const u = res.undo;
+      toast(res.msg, true, u ? () => {
+        const fd = new FormData();
+        let url = '/prep/undo';
+        if (u.list) { url = '/prep/ok'; fd.set('undo', '1'); fd.set('list', u.list); } else { fd.set('p', u.p); fd.set('id', u.id); }
+        post(url, fd).then((r) => { toast(r.msg, r.ok); refresh(); });
+      } : null);
+      return refresh().then(() => true);
+    };
 
+    // 行の編集：数のセルがその場で入力欄になり、下に確認事項と追加の欄が出る
+    let editing = null;
+    const closeEdit = () => {
+      if (!editing) return;
+      const r = document.getElementById(editing);
+      if (r) {
+        r.classList.remove('editing');
+        for (const c of $$('[data-f]', r)) c.textContent = c.dataset.shown ?? c.textContent;
+        r.nextElementSibling?.classList.contains('ed') && r.nextElementSibling.remove();
+      }
+      editing = null;
+    };
+    const openEdit = (id) => {
+      closeEdit();
+      const r = document.getElementById(id);
+      const t = document.getElementById(`e-${id}`);
+      if (!r || !t) return;
+      editing = id;
+      r.classList.add('editing');
+      if (!r.dataset.nopid) {
+        for (const c of $$('[data-f]', r)) {
+          c.dataset.shown = c.textContent;
+          const i = Object.assign(document.createElement('input'), { name: c.dataset.f, value: c.dataset.v, inputMode: 'numeric', autocomplete: 'off' });
+          i.setAttribute('aria-label', $$('.lh.l > span')[[...r.children].indexOf(c)]?.textContent || c.dataset.f);
+          c.replaceChildren(i);
+        }
+      }
+      const ed = t.content.firstElementChild.cloneNode(true);
+      r.after(ed);
+      ($('[data-f] input', r) || $('input:not([type=hidden]),select', ed))?.focus();
+      ed.scrollIntoView({ block: 'nearest' });
+    };
+    const saveEdit = (btn) => {
+      const r = document.getElementById(editing);
+      const ed = r.nextElementSibling;
+      const fd = new FormData($('.ed-in', ed));
+      for (const i of $$('[data-f] input', r)) fd.set(i.name, i.value);
+      fd.set('approve', '1');
+      btn.disabled = true;
+      post('/prep/save', fd).then((res) => {
+        if (!res.ok || !res.approved) {
+          btn.disabled = false;
+          $('.ed-msg', ed).textContent = res.msg;
+          $('.ed-msg', ed).className = `ed-msg ${res.ok ? 'warn' : 'error'}`;
+          if (res.ok) { editing = null; refresh().then(() => openEdit(r.id)).then(() => { const m = $(`.ed[data-for="${r.id}"] .ed-msg`); if (m) { m.textContent = res.msg; m.className = 'ed-msg warn'; } }); }
+          return;
+        }
+        editing = null;
+        done(res);
+      });
+    };
+    const receipt = (fd, btn) => {
+      fd.set('js', '1');
+      btn.disabled = true;
+      const id = editing;
+      post('/expenses/receipt', fd).then((res) => {
+        btn.disabled = false;
+        toast(res.msg, res.ok);
+        if (res.ok) { editing = null; refresh().then(() => openEdit(id)); }
+      });
+    };
+
+    document.addEventListener('input', (e) => {
+      if (e.target.id === 'q') { F.q = e.target.value.trim().toLowerCase(); F.file = ''; render(); }
+      if (e.target.closest('.row.editing [data-f]')) e.target.closest('.row').classList.add('dirty');
+    });
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.id === 'fWeek') { F.week = t.value; F.file = ''; render(); }
+      if (t.id === 'fStore') { F.store = t.value; F.file = ''; render(); }
+      if (t.classList.contains('pick')) bar();
+      if (t.id === 'pickAll') { for (const c of $$('.pick')) if (!c.closest('.row').hidden) c.checked = t.checked; bar(); }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cur) { closeDr(); return; }
+      if (e.key === 'Escape' && editing) { closeEdit(); return; }
+      if (e.key === 'Enter' && editing && e.target.matches('.row.editing input, .ed input:not([type=file])')) {
+        e.preventDefault();
+        const b = $(`.ed[data-for="${editing}"] [data-done]`);
+        if (b && !b.disabled) saveEdit(b);
+      }
+    });
     document.addEventListener('click', (e) => {
       const t = e.target;
       let b;
-      if ((b = t.closest('button[data-view]'))) { setView(b.dataset.view); return; }
-      if ((b = t.closest('.chips button'))) { F.st = b.dataset.st; F.by = ''; F.file = ''; render(); return; }
+      if ((b = t.closest('button[data-tab]'))) { F.tab = b.dataset.tab; F.file = ''; closeEdit(); render(); return; }
+      if ((b = t.closest('[data-edit]'))) { if (editing === b.dataset.edit) closeEdit(); else openEdit(b.dataset.edit); return; }
+      if (t.closest('[data-cancel]')) { closeEdit(); return; }
+      if ((b = t.closest('[data-done]'))) { saveEdit(b); return; }
+      if ((b = t.closest('[data-undo]'))) {
+        const [p, id] = b.dataset.undo.split('|');
+        const fd = new FormData(); fd.set('p', p); fd.set('id', id);
+        b.disabled = true;
+        post('/prep/undo', fd).then((res) => { toast(res.msg, res.ok); refresh(); });
+        return;
+      }
+      if ((b = t.closest('[data-radd]'))) { receipt(new FormData(b.closest('form')), b); return; }
+      if ((b = t.closest('[data-rdel]'))) {
+        if (!confirm('この領収書（LINE 受領分）を削除しますか')) return;
+        const ed = b.closest('.ed');
+        const fd = new FormData($('.ed-add', ed));
+        fd.set('delete', b.dataset.rdel);
+        receipt(fd, b);
+        return;
+      }
+      if ((b = t.closest('#okBtn'))) {
+        const fd = new FormData();
+        for (const c of $$('.pick:checked')) if (!c.closest('.row').hidden) fd.append('items[]', c.dataset.ok);
+        b.disabled = true;
+        post('/prep/ok', fd).then((res) => { b.disabled = false; done(res); });
+        return;
+      }
+      if (t.closest('#selClr')) { $$('.pick:checked').forEach((c) => { c.checked = false; }); bar(); return; }
       if ((b = t.closest('.ostop'))) {
         F.file = F.file === b.dataset.file ? '' : b.dataset.file;
-        F.st = 'open'; F.by = '';
-        const hits = (v) => $$(`#${v === 'hotel' ? 'lHotel' : 'lTravel'} .row`).filter((r) => fileOk(r)).length;
-        if (F.file && !hits(F.view) && hits(F.view === 'hotel' ? 'travel' : 'hotel')) { setView(F.view === 'hotel' ? 'travel' : 'hotel'); } else { render(); }
-        closeDr();
-        prep.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        closeDr(); render();
+        $('#prep').scrollIntoView({ block: 'start', behavior: 'smooth' });
         return;
       }
       if ((b = t.closest('[data-tpl]'))) { opener = b.closest('#dr') ? opener : b; openTpl(b.dataset.tpl); return; }
       if ((b = t.closest('[data-sec]'))) { const d = document.getElementById(b.dataset.sec); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } return; }
-      if ((b = t.closest('[data-open]'))) { opener = b; fill(b.dataset.open); return; }
-      if (t.closest('[data-next]')) { const x = nextOpen(cur); if (x) fill(x); return; }
-      if (t.closest('[data-close]') || t.closest('#bd')) { closeDr(); return; }
-      if ((b = t.closest('[data-remind]'))) sentBtn(b, [b.dataset.remind]);
+      if (t.closest('[data-close]') || t.closest('#bd')) closeDr();
     });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) closeDr(); });
 
-    const route = () => {
-      const h = location.hash.slice(1);
-      if (/^next-d[0-9a-f]{10}$/.test(h)) {
-        const x = nextOpen(h.slice(5));
-        history.replaceState(null, '', location.pathname + location.search);
-        if (x) fill(x);
-        return;
-      }
-      if (/^d[0-9a-f]{10}$/.test(h)) fill(h);
-    };
-    window.addEventListener('hashchange', route);
     render();
-    route();
-    const o = prep.dataset.out;
+    const o = new URLSearchParams(location.search).get('out');
     if (o) {
       if (!(/^[a-z]{2}-[0-9a-f]{8}$/.test(o) && openTpl(`c-${o}`))) {
         openTpl('t-out');
@@ -277,7 +259,7 @@
     }
   }
 
-  // 上の帯の「取り込む」：画面にファイルを落としても入る。今日やることの「取り込む」も同じ
+  // 上の帯の「取込」：画面にファイルを落としても入る
   const imp = $('#imp');
   if (imp) {
     const fi = $('input[type=file]', imp);
@@ -309,7 +291,7 @@
         show(st);
         if (st.st === 'wait') { was = true; setTimeout(watch, 20000); return; }
         if (was && st.st === 'ok') {
-          $('.w', btn).textContent = `${st.word}・届いた（押すと画面を新しく）`;
+          $('.w', btn).textContent = `${st.word}・受信済（押すと更新）`;
           btn.disabled = false;
           btn.dataset.reload = '1';
         }

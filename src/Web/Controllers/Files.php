@@ -72,7 +72,7 @@ final class Files
     {
         $m = Http::post('m');
         if (!preg_match('/^\d{4}-\d{2}$/', $m)) {
-            throw new UserError('月が読めません');
+            throw new UserError('対象月を判別できません');
         }
         $on = is_array($_POST['on'] ?? null) ? $_POST['on'] : [];
         $names = is_array($_POST['label'] ?? null) ? $_POST['label'] : [];
@@ -83,7 +83,7 @@ final class Files
             }
         }
         $n = Separate::save($m, $pick);
-        Http::flash('ok', $n ? '別ファイルにする店を決めました。作ってあったファイルは作り直してください' : '変わりはありません');
+        Http::flash('ok', $n ? '別ファイルの店舗を確定しました。作成済のファイルは再作成してください' : '変更はありません');
         Http::redirect(self::back($m, 'sep'));
     }
 
@@ -92,11 +92,11 @@ final class Files
         $kind = Http::post('kind');
         $period = Http::post('period');
         if (!in_array($kind, ['kr', 'km', 'sm'], true)) {
-            throw new UserError('作るファイルの種類が分かりません');
+            throw new UserError('作成するファイルの種類を判別できません');
         }
         $ok = $kind === 'kr' ? preg_match('/^\d{4}-\d{2}-\d(@\d{4}-\d{2})?$/', $period) : preg_match('/^\d{4}-\d{2}$/', $period);
         if (!$ok) {
-            throw new UserError('期間が読めません');
+            throw new UserError('期間を判別できません');
         }
         // 直していない不備・地域の分からない店があるうちは作らない（下書きも作らない）
         $ym = $kind === 'kr' ? Week::part($period)[1] : $period;
@@ -107,7 +107,7 @@ final class Files
             if ($x['kind'] === $kind && $x['period'] === $period) {
                 $fix = array_filter($x['why'], fn($w) => in_array($w[1], ['ng', 'area', 'book'], true));
                 if ($fix !== []) {
-                    throw new UserError('まだ作れません：' . implode('・', array_column($fix, 0)) . '。一覧で直してから作ってください');
+                    throw new UserError('作成できません：' . implode('・', array_column($fix, 0)) . '。一覧で修正してから作成してください');
                 }
                 $open = $x['open'];
                 $key = $x['key'];
@@ -119,10 +119,10 @@ final class Files
         $also = array_column(Db::all("SELECT file_name FROM outputs WHERE id > ? AND id <> ? AND kind = 'ss' ORDER BY id", [$before, $id]), 'file_name');
         $r = json_decode((string) $o['report'], true) ?: [];
         if ((int) $o['blocked'] === 1) {
-            Http::flash('error', sprintf('「%s」を下書きで作りました。止まった所が %d件あるので、まだ出せません', $o['file_name'], count($r['stops'] ?? [])));
+            Http::flash('error', sprintf('「%s」を下書きとして作成しました。停止箇所が %d件あるため、提出できません', $o['file_name'], count($r['stops'] ?? [])));
         } else {
-            Http::flash('ok', sprintf('「%s」を作りました。確かめること %d件', $o['file_name'], count($r['notes'] ?? []) + (int) ($r['checks'] ?? 0))
-                . ($open !== [] ? '（確認待ちのまま ' . count($open) . '件：' . implode('・', $open) . '）' : '')
+            Http::flash('ok', sprintf('「%s」を作成しました。確認事項 %d件', $o['file_name'], count($r['notes'] ?? []) + (int) ($r['checks'] ?? 0))
+                . ($open !== [] ? '（未承認 ' . count($open) . '件を含む：' . implode('・', $open) . '）' : '')
                 . ($also !== [] ? '。単発契約の店の別ファイル「' . implode('」「', $also) . '」も作りました' : ''));
         }
         Http::redirect(self::back($ym, $key));
@@ -133,17 +133,17 @@ final class Files
     {
         $f = $_FILES['file'] ?? null;
         if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'])) {
-            throw new UserError('費用報告書のファイルを選んでください');
+            throw new UserError('費用報告書のファイルを選択してください');
         }
         \App\Output\Templates::put('kanshinetsu_report', (string) $f['tmp_name']);
         $m = \App\Output\Templates::month('kanshinetsu_report');
-        Http::flash('ok', '費用報告書' . ($m !== null ? '（' . $m . '月の表）' : '') . 'を置きました。次に作るときから使います');
+        Http::flash('ok', '費用報告書' . ($m !== null ? '（' . $m . '月分）' : '') . 'の様式を登録しました。次回の作成から使用します');
         Http::redirect(self::back(preg_match('/^\d{4}-\d{2}$/', Http::post('m')) ? Http::post('m') : date('Y-m')));
     }
 
     private static function find(string $id): array
     {
-        return Db::one('SELECT * FROM outputs WHERE id = ?', [(int) $id]) ?? throw new UserError('そのファイルはありません');
+        return Db::one('SELECT * FROM outputs WHERE id = ?', [(int) $id]) ?? throw new UserError('該当するファイルがありません');
     }
 
     private static function abs(string $rel): string
@@ -172,7 +172,7 @@ final class Files
         $o = self::find($id);
         $r = json_decode((string) $o['report'], true) ?: [];
         if (empty($r['html'])) {
-            throw new UserError('このファイルには確認のページがありません');
+            throw new UserError('このファイルには内容確認ページがありません');
         }
         $abs = self::abs($r['html']);
         header('Content-Type: text/html; charset=UTF-8');
@@ -184,10 +184,10 @@ final class Files
     {
         $o = self::find($id);
         if ((int) $o['blocked'] === 1 && $o['submitted_at'] === null) {
-            throw new UserError('止まった所がある下書きは「出した」にできません');
+            throw new UserError('停止箇所のある下書きは提出済にできません');
         }
         Db::exec('UPDATE outputs SET submitted_at = ? WHERE id = ?', [$o['submitted_at'] === null ? date('Y-m-d H:i:s') : null, (int) $id]);
-        Http::flash('ok', $o['submitted_at'] === null ? '「' . $o['file_name'] . '」を出した印をつけました' : '出した印を外しました');
+        Http::flash('ok', $o['submitted_at'] === null ? '「' . $o['file_name'] . '」を提出済にしました' : '提出済を取り消しました');
         Http::redirect(self::back($o['kind'] === 'kr' ? Week::part($o['period'])[1] : $o['period']));
     }
 }

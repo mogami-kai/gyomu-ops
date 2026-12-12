@@ -500,7 +500,7 @@
 .std .hbtn:disabled{cursor:default}
 @keyframes hspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.std .hbtn.line.wait svg{animation:none}}
-body.std.dropping::after{content:'ここに落とすと取り込む';position:fixed;inset:8px;border:2px dashed var(--navy);background:rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:var(--navy);z-index:50;pointer-events:none}
+body.std.dropping::after{content:'ドロップして取込';position:fixed;inset:8px;border:2px dashed var(--navy);background:rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:var(--navy);z-index:50;pointer-events:none}
 
 .std main:has(#prep){padding-top:12px}
 .std #prep.work{margin-top:0}
@@ -594,4 +594,74 @@ body.std.dropping::after{content:'ここに落とすと取り込む';position:fi
   .std .rbar #rcount{grid-column:1/-1;padding:0 2px}
   .std .rbar .sbtn{min-height:44px;padding:0 8px;font-size:13px;white-space:nowrap;justify-content:center}
   .std .rbar .sbtn .cnt{margin-left:4px}
+}
+
+/* 経費一覧（12/12 改）：承認前・承認済のタブ。数のセルをその場で編集し、完了で承認 */
+.std .sheet .l{grid-template-columns:28px 96px minmax(120px,1.4fr) 96px 48px 68px 60px 76px 64px 48px 72px 76px 84px minmax(150px,2fr) 84px;padding:0 12px}
+.std .sheet>.lh,.std .sheet>.list{min-width:1220px}
+.std .l>.c-n{text-align:right;font-variant-numeric:tabular-nums}
+.std .lh.l>.num{text-align:right}
+.std .l>.c-sum{font-weight:600}
+.std .l>.c-n.fx{color:var(--navy);font-weight:600}
+.std .row.l>.c-name{font-weight:600}
+.std .l>.c-why{color:var(--ink)}
+.std .l>.c-op{display:flex;align-items:center;gap:0;padding:0 4px}
+.std .lk{border:0;background:none;color:var(--navy);font:inherit;font-size:13px;padding:0 6px;cursor:pointer;text-decoration:underline;line-height:inherit}
+.std .lk:disabled{color:var(--sub);cursor:default}
+.std #prep[data-tab=done] #pickAll{visibility:hidden}
+.std .pill.unsub{color:var(--chk);background:var(--chkb)}
+.std .pill.rec{color:var(--ok);background:var(--okb)}
+.std .pill.appr{color:var(--navy);background:var(--dnb)}
+.std .pill.sub{color:var(--sub);background:var(--mub)}
+.std .row.l.editing{background:#fffbe6}
+.std .row.l.editing>.c-n[data-f]{padding:3px 2px}
+.std .row.l.editing>.c-n input{display:block;width:100%;height:100%;min-height:24px;box-sizing:border-box;border:1px solid var(--navy);border-radius:0;padding:0 4px;text-align:right;font:inherit;font-size:13px;background:var(--w)}
+.std .sheet .ed{position:sticky;left:0;width:100cqw;box-sizing:border-box;display:grid;gap:8px;padding:10px 16px 12px;background:#fffbe6;border-bottom:1px solid var(--edge);font-size:13px}
+.std .ed form{margin:0}
+.std .ed-iss{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.std .ed-iss li{display:flex;gap:8px;align-items:baseline}
+.std .ed-iss b{flex:none;font-weight:600;color:var(--chk)}
+.std .ed-iss li.ng b{color:var(--ng)}
+.std .ed-meta,.std .ed-note{margin:0;color:var(--sub)}
+.std .ed-note{color:var(--ng)}
+.std .ed-f{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.std .ed-f:empty{display:none}
+.std .ed-f label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.std .ed-f input,.std .ed-f select,.std .ed-add input,.std .ed-add select{height:30px;border:1px solid var(--edge);border-radius:0;padding:0 6px;font:inherit;font-size:13px;background:var(--w)}
+.std .ed-f input{width:96px}
+.std .ed-f .w2 input{width:240px}
+.std .ed-pick{margin:0;padding:6px 10px;border:1px solid var(--edge);display:grid;gap:4px}
+.std .ed-pick legend{padding:0 4px;font-weight:600}
+.std .ed-pick label{display:flex;gap:6px;align-items:center}
+.std .ed-r{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.std .ed-r .lbl{font-weight:600}
+.std .ed-r a{color:var(--navy)}
+.std .ed-add{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;margin-left:8px}
+.std .ed-add input[name=amount]{width:80px}
+.std .ed-add input[type=file]{border:0;padding:0;height:auto;max-width:200px}
+.std .ed-b{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+.std .ed-msg{margin-right:auto;font-weight:600}
+.std .ed-msg.warn{color:var(--chk)}
+.std .ed-msg.error{color:var(--ng)}
+.std .ed-b .sbtn{min-width:88px;justify-content:center}
+.std .toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:40;display:flex;gap:16px;align-items:center;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 12px 10px 16px;background:#20242a;color:#fff;font-size:13px;box-shadow:0 4px 16px rgba(32,36,42,.2)}
+.std .toast.error{background:var(--ng)}
+.std .toast button{border:1px solid rgba(255,255,255,.6);background:none;color:#fff;font:inherit;font-weight:600;height:30px;padding:0 12px;cursor:pointer;white-space:nowrap}
+@media (max-width:760px){
+  .std .sheet .l{grid-template-columns:36px 84px 136px 92px 48px 64px 56px 76px 60px 48px 68px 72px 84px 180px 84px;padding:0}
+  .std .sheet>.lh,.std .sheet>.list{min-width:1188px}
+  .std .row.l.editing>.c-n input{font-size:16px;min-height:30px}
+  .std .sheet .ed{padding:10px 8px 12px}
+  .std .ed-f{gap:8px}
+  .std .ed-f label{flex-wrap:wrap}
+  .std .ed-f input,.std .ed-f select,.std .ed-add input,.std .ed-add select{height:36px;font-size:16px}
+  .std .ed-f .w2,.std .ed-f .w2 input{width:100%}
+  .std .ed-add{margin-left:0}
+  .std .ed-b .sbtn{min-height:44px;flex:1}
+  .std .ed-msg{flex-basis:100%}
+  .std .ed-b{flex-wrap:wrap}
+  .std #prep .fbox{grid-template-columns:minmax(0,1fr) 88px 120px}
+  .std .rbar{grid-template-columns:minmax(0,1fr) auto}
+  .std .toast{bottom:120px;left:8px;right:8px;transform:none;max-width:none}
+  .std .lk{min-height:36px;padding:0 8px}
 }

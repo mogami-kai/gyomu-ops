@@ -84,7 +84,7 @@ final class Builder
             'kw' => self::weekInput($period, "{$dir}/in"),
             'km' => self::monthInput($period, "{$dir}/in"),
             'sm', 'ss' => self::shutokenInput($period, "{$dir}/in", $label),
-            default => throw new UserError('作れないファイルの種類です'),
+            default => throw new UserError('作成できないファイルの種類です'),
         }, 6, []);
         $script = ['kr' => 'make_report.py', 'kw' => 'make_week.py', 'km' => 'make_month.py', 'sm' => 'make_shutoken.py', 'ss' => 'make_shutoken.py'][$kind];
         $cmd = array_merge([(string) Config::get('python'), rtrim((string) Config::get('tools_dir'), '/') . '/' . $script], $args, ['--out', "{$dir}/out"]);
@@ -117,7 +117,7 @@ final class Builder
             }
         }
         if ($code !== 0 || $xlsx === null) {
-            throw new UserError('ファイルを作れませんでした：' . trim(mb_substr($out, -600)));
+            throw new UserError('ファイルを作成できませんでした：' . trim(mb_substr($out, -600)));
         }
         // 出したあとに作り直したら訂正版（LINE の実物：首都圏は「【訂正版】…」、r6 は「…（更新版）」）。比べるのは最後に出した版
         $sent = array_values(array_filter($prev, fn($o) => $o['submitted_at'] !== null));
@@ -239,7 +239,7 @@ final class Builder
     {
         $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, rtrim((string) Config::get('tools_dir'), '/'), $env + ['PATH' => (string) getenv('PATH'), 'HOME' => (string) getenv('HOME'), 'PYTHONIOENCODING' => 'utf-8', 'LANG' => 'ja_JP.UTF-8']);
         if (!is_resource($p)) {
-            throw new UserError('道具（Python）を動かせませんでした');
+            throw new UserError('変換ツール（Python）を実行できませんでした');
         }
         $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
         fclose($pipes[1]);
@@ -312,6 +312,18 @@ final class Builder
                 $notes[] = $name . ' ' . $store . '：' . $s;
             }
             if ($l['source'] === 'shiftalk') {
+                // 一覧で事務が直した運賃・タクシーは、シフトークの額の代わりに使う
+                $f = $l['fill'] ?? [];
+                if (array_intersect_key($f, ['rail' => 1, 'bus' => 1, 'express' => 1]) !== []) {
+                    $sp = Claims::split($l);
+                    $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => '往復料金', '値' => (string) ($l['rail'] + $l['bus'] + $sp['express'])];
+                    if ($sp['toll'] > 0) {
+                        $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => 'その他', '値' => (string) $sp['toll']];
+                    }
+                }
+                if (($f['taxi'] ?? '') !== '') {
+                    $formTaxi[$store] = ($formTaxi[$store] ?? 0) + (int) $l['taxi'] - (int) ($l['st']['taxi'] ?? 0);
+                }
                 continue;
             }
             $fix[] = ['店舗' => $store, '氏名' => $name, '項目' => '区間', '値' => $l['origin'] . '～' . $l['dest']];
@@ -402,7 +414,7 @@ final class Builder
         [, $ym, $from] = Week::part($period);
         $book = Templates::path('kanshinetsu_report');
         if ($book === '' || !is_file($book)) {
-            throw new UserError('先方の費用報告書（' . (int) substr($ym, 5) . '月の表）がまだ置かれていません。この画面の「表を置く」で置いてください');
+            throw new UserError('費用報告書の様式（' . (int) substr($ym, 5) . '月分）が未登録です。出力の「様式を登録」から登録してください');
         }
         $until = min(Claims::week($period)['to'], date('Y-m-t', strtotime($ym . '-01')));
         $stops = [];

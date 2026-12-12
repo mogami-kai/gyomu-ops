@@ -7,5 +7,5 @@
     <label>パスワード<input type="password" name="password" autocomplete="current-password" required></label>
     <button class="primary">ログイン</button>
   </form>
-  <p class="sub">はじめての人・パスワードを忘れた人は、管理者に「招待のリンク」を出してもらってください。</p>
+  <p class="sub">初回利用時およびパスワードを失念した場合は、管理者に招待リンクの発行を依頼してください。</p>
 </div>

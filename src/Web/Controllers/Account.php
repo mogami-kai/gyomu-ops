@@ -64,7 +64,7 @@ final class Account
             return;
         }
         Auth::signIn($u);
-        Http::flash('ok', 'パスワードを決めました。次からはログインID とこのパスワードで入れます。');
+        Http::flash('ok', 'パスワードを設定しました。以後はログインID とこのパスワードでログインできます。');
         Http::redirect('/');
     }
 

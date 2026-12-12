@@ -165,22 +165,22 @@ final class Due
                 $why[] = ['不備 ' . count($ng) . '件', 'ng'];
             }
             if ($kind !== 'ss' && $unknown !== []) {
-                $why[] = ['地域が分からない店 ' . count($unknown) . '件', 'area'];
+                $why[] = ['地域未設定 ' . count($unknown) . '件', 'area'];
             }
             if ($kind === 'kr' && !$book) {
-                $why[] = ['先方の費用報告書の表がまだ無い', 'book'];
+                $why[] = ['費用報告書の様式が未登録', 'book'];
             }
             if ($kind === 'km' && $ended) {
                 $last = end($kanWeeks);
                 if ($last && Prep::state('kr', $last['period'], null)['state'] !== 'submitted') {
-                    $why[] = ['費用報告書（' . $last['label'] . 'まで）を先に出す', 'kr'];
+                    $why[] = ['費用報告書（' . $last['label'] . 'まで）の提出が先', 'kr'];
                 }
             }
             if (!$ended) {
-                $why[] = [($kind === 'kr' ? '週の終わり' : '月末') . '（' . date('n/j', strtotime($to)) . '）の後に作成', 'wait'];
+                $why[] = [($kind === 'kr' ? '週末' : '月末') . '（' . date('n/j', strtotime($to)) . '）以降に作成可', 'wait'];
             }
             if ($lines === [] && $kind !== 'ss') {
-                $why[] = ['入る申請がまだ無い', 'wait'];
+                $why[] = ['対象の申請なし', 'wait'];
             }
             $sig = self::sig($lines);
             $made = $v !== null && !(int) $v['blocked'];
@@ -199,11 +199,11 @@ final class Due
                 'can' => $why === [] && $kind !== 'ss', 'tot' => self::totals($lines), 'n' => count($lines),
                 'stop' => count($ng) + ($kind !== 'ss' ? count($unknown) : 0),
                 'checks' => [
-                    ['未解決の不備', $ng === [] ? 'ok' : 'ng', $ng === [] ? 'なし' : count($ng) . '件（直すまで作れない）'],
-                    ['確認待ち', $chk === [] ? 'ok' : 'chk', $chk === [] ? 'なし' : count($chk) . '件（ファイルの「確かめること」に入る）'],
-                    ['領収書', $noRc === 0 ? 'ok' : 'chk', $noRc === 0 ? '要る物は届いている' : $noRc . '件まだ（宿・タクシー・特急）'],
-                    ['重複計上', $dups === 0 ? 'ok' : 'chk', $dups === 0 ? 'なし（同じ人・週・店は1行）' : '使う申請を選んでいない ' . $dups . '件'],
-                    ['未提出', $unsub === [] ? 'ok' : 'chk', $unsub === [] ? 'なし' : count(array_unique(array_column($unsub, 'who'))) . '名（入れずに作る。出たら作り直す）'],
+                    ['未解決の不備', $ng === [] ? 'ok' : 'ng', $ng === [] ? 'なし' : count($ng) . '件（解消するまで作成不可）'],
+                    ['承認推奨（未承認）', $chk === [] ? 'ok' : 'chk', $chk === [] ? 'なし' : count($chk) . '件（ファイルの確認事項に記載）'],
+                    ['領収書', $noRc === 0 ? 'ok' : 'chk', $noRc === 0 ? '必要分は受領済' : $noRc . '件未受領（宿泊・タクシー・特急）'],
+                    ['重複計上', $dups === 0 ? 'ok' : 'chk', $dups === 0 ? 'なし' : '使用する申請が未選択 ' . $dups . '件'],
+                    ['未提出', $unsub === [] ? 'ok' : 'chk', $unsub === [] ? 'なし' : count(array_unique(array_column($unsub, 'who'))) . '名（除外して作成。提出後に再作成）'],
                 ],
                 'v' => $v === null ? null : $v + ['r' => $vr], 'sent' => $sent, 'versions' => count($vs),
                 'changes' => $changed && isset($vr['rows']) ? self::changes($vr['rows'], self::snap($lines)) : [],

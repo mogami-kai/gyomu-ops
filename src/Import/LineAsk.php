@@ -82,19 +82,19 @@ final class LineAsk
             return ['st' => 'off', 'word' => 'LINE', 'title' => ''];
         }
         $alive = $mac !== null && strtotime((string) $mac['polled_at']) >= strtotime(self::MAC);
-        $macSay = $mac === null ? 'Mac はまだ一度も見に来ていない' : 'Mac が最後に見に来たのは ' . $fmt((string) $mac['polled_at']);
-        $skip = $mac !== null && $mac['last_step'] === 'skip' && $mac['last_note'] !== '' ? '（見送り：' . $mac['last_note'] . '）' : '';
+        $macSay = $mac === null ? 'Mac からの接続履歴なし' : 'Mac の最終接続 ' . $fmt((string) $mac['polled_at']);
+        $skip = $mac !== null && $mac['last_step'] === 'skip' && $mac['last_note'] !== '' ? '（保留：' . $mac['last_note'] . '）' : '';
         if ($o !== null) {
             if (!$alive) {
-                return ['st' => 'bad', 'word' => 'LINE 頼んだ・Mac が止まっている', 'title' => $macSay . '。Mac で30分おきの取り込みを動かす（line-sync の autostart.sh on）'];
+                return ['st' => 'bad', 'word' => 'LINE 依頼済・Mac 停止中', 'title' => $macSay . '。Mac の定期取込（line-sync の autostart.sh on）を起動してください'];
             }
             return $o['seen_at'] === null
-                ? ['st' => 'wait', 'word' => 'LINE 頼んだ ' . $fmt((string) $o['asked_at']), 'title' => 'Mac が1分以内に始める' . $skip]
-                : ['st' => 'wait', 'word' => 'LINE 取り込み中' . $skip, 'title' => 'Mac が ' . $fmt((string) $o['seen_at']) . ' に受け取った。数分で届く'];
+                ? ['st' => 'wait', 'word' => 'LINE 依頼済 ' . $fmt((string) $o['asked_at']), 'title' => '1分以内に Mac が開始します' . $skip]
+                : ['st' => 'wait', 'word' => 'LINE 取込中' . $skip, 'title' => $fmt((string) $o['seen_at']) . ' に Mac が受付。数分で反映されます'];
         }
         $stale = $line === null || strtotime((string) $line) < strtotime('-2 hours');
-        $word = 'LINE ' . ($line === null ? 'まだ' : $fmt((string) $line));
+        $word = 'LINE ' . ($line === null ? '未取込' : $fmt((string) $line));
         return ['st' => $stale ? 'bad' : 'ok', 'word' => $word,
-            'title' => ($stale ? '2時間以上届いていない。未提出と「実施報告が無い日」が正しく出ない。' : '') . '押すと Mac がすぐ取り込む。' . ($alive ? '' : $macSay)];
+            'title' => ($stale ? '2時間以上受信がありません。未提出・実施報告の判定が不正確になります。' : '') . '押すと Mac が直ちに取り込みます。' . ($alive ? '' : $macSay)];
     }
 }

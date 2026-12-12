@@ -7,7 +7,6 @@ use App\Config;
 use App\Web\Controllers\Account;
 use App\Web\Controllers\Expenses;
 use App\Web\Controllers\Files;
-use App\Web\Controllers\Home;
 use App\Web\Controllers\Hook;
 use App\Web\Controllers\Imports;
 use App\Web\Controllers\People;
@@ -37,18 +36,13 @@ final class App
         ['POST', '#^/users/(\d+)/active$#', [Users::class, 'active']],
         ['GET', '#^/settings$#', [Settings::class, 'index']],
         ['POST', '#^/settings/template$#', [Settings::class, 'template']],
-        ['GET', '#^/$#', [Home::class, 'index']],
+        ['GET', '#^/$#', [Prep::class, 'home']],
         ['GET', '#^/expenses$#', [Expenses::class, 'index']],
-        ['POST', '#^/expenses/mark$#', [Expenses::class, 'mark']],
-        ['POST', '#^/expenses/hotel$#', [Expenses::class, 'hotel']],
-        ['POST', '#^/expenses/pick$#', [Expenses::class, 'pick']],
-        ['POST', '#^/expenses/nofile$#', [Expenses::class, 'nofile']],
-        ['POST', '#^/expenses/fill$#', [Expenses::class, 'fill']],
         ['POST', '#^/expenses/receipt$#', [Expenses::class, 'receipt']],
         ['GET', '#^/prep$#', [Prep::class, 'index']],
-        ['POST', '#^/prep/remind$#', [Prep::class, 'remind']],
+        ['POST', '#^/prep/save$#', [Prep::class, 'save']],
         ['POST', '#^/prep/ok$#', [Prep::class, 'ok']],
-        ['POST', '#^/prep/area$#', [Prep::class, 'area']],
+        ['POST', '#^/prep/undo$#', [Prep::class, 'undo']],
         ['GET', '#^/files$#', [Files::class, 'index']],
         ['POST', '#^/files/build$#', [Files::class, 'build']],
         ['POST', '#^/files/separate$#', [Files::class, 'separate']],
@@ -117,12 +111,12 @@ final class App
                 Http::redirect('/login');
             }
             if (!$open && $method === 'POST' && $path !== '/logout' && !Auth::can('edit')) {
-                Http::flash('error', '「見るだけ」の役割なので変えられません。変えたいときは管理者に役割を頼んでください。');
+                Http::flash('error', '閲覧のみの権限では変更できません。変更が必要な場合は管理者に権限の変更を依頼してください。');
                 Http::back();
             }
             if ((str_starts_with($path, '/users') || str_starts_with($path, '/settings')) && !Auth::can('admin')) {
                 http_response_code(403);
-                View::page('エラー', 'error', ['message' => 'この画面は管理者だけが開けます。']);
+                View::page('エラー', 'error', ['message' => 'この画面は管理者専用です。']);
                 return;
             }
             foreach (self::ROUTES as $r) {
@@ -146,7 +140,7 @@ final class App
             if (!headers_sent()) {
                 http_response_code(500);
             }
-            View::page('エラー', 'error', ['message' => $local ? (string) $e : 'エラーが起きました。操作は保存されていないかもしれません。画面を開き直して確かめてください。']);
+            View::page('エラー', 'error', ['message' => $local ? (string) $e : 'エラーが発生しました。操作が保存されていない可能性があります。画面を開き直して確認してください。']);
         }
     }
 

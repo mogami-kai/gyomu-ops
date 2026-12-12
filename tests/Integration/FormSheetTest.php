@@ -98,7 +98,7 @@ final class FormSheetTest extends DbTestCase
             Importer::import('TL回収（回答）.xlsx', $bytes);
             $this->fail('同じ中身は2回入れない');
         } catch (UserError $e) {
-            $this->assertStringContainsString('取り込み済み', $e->getMessage());
+            $this->assertStringContainsString('取込済', $e->getMessage());
         }
 
         // 次の日に落とし直した：上田は回答を編集（同じ行が新しくなる）、岡が増えた

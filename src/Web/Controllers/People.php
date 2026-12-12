@@ -9,7 +9,7 @@ use App\Web\Http;
 use App\Web\UserError;
 use App\Web\View;
 
-/** 人財台帳と、結べない名前 */
+/** 人財台帳と氏名照合 */
 final class People
 {
     public static function index(): void
@@ -68,22 +68,22 @@ final class People
     {
         $name = Http::post('name');
         if (Ledger::key($name) === '') {
-            throw new UserError('名前を入れてください');
+            throw new UserError('氏名を入力してください');
         }
         $id = Ledger::add($name, ['kana' => Http::post('kana'), 'company' => Http::post('company') ?: 'TRENDLINKS', 'origin_station' => Http::post('origin_station')]);
         if (Http::post('email') !== '' && !Ledger::linkEmail($id, Http::post('email'), 'manual')) {
-            Http::flash('error', 'そのメールはもう別の人に結んであるので、結びませんでした');
+            Http::flash('error', 'このメールアドレスは別の人に登録済のため、登録しませんでした');
         }
-        Http::flash('ok', $name . ' を台帳に足しました');
+        Http::flash('ok', $name . ' を人財台帳に登録しました');
         Http::redirect('/people');
     }
 
     public static function edit(string $id): void
     {
-        $p = Ledger::find((int) $id) ?? throw new UserError('その人は台帳にいません');
+        $p = Ledger::find((int) $id) ?? throw new UserError('該当者が人財台帳に登録されていません');
         $name = Http::post('name', $p['name']);
         if (Ledger::key($name) === '') {
-            throw new UserError('名前は空にできません');
+            throw new UserError('氏名は空欄にできません');
         }
         Db::exec(
             'UPDATE people SET name = ?, name_key = ?, kana = ?, company = ?, origin_station = ?, active = ? WHERE id = ?',
@@ -93,9 +93,9 @@ final class People
             Ledger::relink(Ledger::key($name), (int) $id);
         }
         if (Http::post('email') !== '' && !Ledger::linkEmail((int) $id, Http::post('email'), 'manual')) {
-            Http::flash('error', 'そのメールはもう別の人に結んであるので、結びませんでした');
+            Http::flash('error', 'このメールアドレスは別の人に登録済のため、登録しませんでした');
         }
-        Http::flash('ok', $name . ' を直しました');
+        Http::flash('ok', $name . ' を更新しました');
         Http::redirect('/people?q=' . rawurlencode(Http::query('q')));
     }
 
@@ -119,7 +119,7 @@ final class People
             $r['candidates'] = self::candidates($r['name_key'], $people);
         }
         unset($r);
-        View::page('結べない名前', 'names', ['rows' => $rows, 'people' => $people], 'names');
+        View::page('氏名照合', 'names', ['rows' => $rows, 'people' => $people], 'names');
     }
 
     /** 似た名前の候補（見せるだけ。勝手には結ばない） */
@@ -158,11 +158,11 @@ final class People
         $raw = Http::post('raw');
         $id = Http::intPost('person_id');
         if ($id <= 0) {
-            throw new UserError('結ぶ人を選んでください');
+            throw new UserError('照合する人を選択してください');
         }
-        $p = Ledger::find($id) ?? throw new UserError('その人は台帳にいません');
+        $p = Ledger::find($id) ?? throw new UserError('該当者が人財台帳に登録されていません');
         Ledger::linkAlias($id, $raw);
-        Http::flash('ok', '「' . $raw . '」を ' . $p['name'] . ' に結びました。次からは自動で結びます');
+        Http::flash('ok', '「' . $raw . '」を ' . $p['name'] . ' に照合しました。以後は自動で照合します');
         Http::back('/names');
     }
 
@@ -170,10 +170,10 @@ final class People
     {
         $raw = Http::post('raw');
         if (Ledger::key($raw) === '') {
-            throw new UserError('名前が空です');
+            throw new UserError('氏名が未入力です');
         }
         Ledger::addFromUnlinked($raw);
-        Http::flash('ok', '「' . $raw . '」を新しい人として台帳に足しました');
+        Http::flash('ok', '「' . $raw . '」を新規の人として人財台帳に登録しました');
         Http::back('/names');
     }
 }

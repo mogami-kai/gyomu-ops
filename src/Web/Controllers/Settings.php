@@ -37,10 +37,10 @@ final class Settings
         $key = Http::post('key');
         $f = $_FILES['file'] ?? null;
         if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'])) {
-            throw new UserError('ファイルを選んでください');
+            throw new UserError('ファイルを選択してください');
         }
         Templates::put($key, (string) $f['tmp_name']);
-        Http::flash('ok', Templates::LABELS[$key] . ' のひな形を置きました。次に作るファイルから使います。');
+        Http::flash('ok', Templates::LABELS[$key] . ' のひな形を登録しました。次回の作成から使用します。');
         Http::redirect('/settings');
     }
 }

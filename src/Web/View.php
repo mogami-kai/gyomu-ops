@@ -9,9 +9,8 @@ final class View
 {
     /** メニュー：大カテゴリー → 小カテゴリー [パス, 名前, 鍵]。上の帯は大カテゴリーだけ（押すと入口の画面）、小カテゴリーは画面の上のタブ。管理は名前のメニューから */
     public const MENU = [
-        ['今日やること', '/', [['/', '今日やること', 'home']]],
         ['経費', '/prep', [['/prep', '経費', 'prep']]],
-        ['人の手配', '/shift', [['/shift', 'シフト', 'shift'], ['/dayoff', '希望休', 'dayoff'], ['/people', '人財台帳', 'people'], ['/names', '結べない名前', 'names']]],
+        ['人員管理', '/shift', [['/shift', 'シフト', 'shift'], ['/dayoff', '希望休', 'dayoff'], ['/people', '人財台帳', 'people'], ['/names', '氏名照合', 'names']]],
         ['管理', '/users', [['/users', '利用者', 'users'], ['/settings', '設定', 'settings']]],
     ];
 

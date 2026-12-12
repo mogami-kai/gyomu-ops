@@ -27,7 +27,7 @@ final class Imports
             echo json_encode(['ok' => true] + \App\Import\LineAsk::state(), JSON_UNESCAPED_UNICODE);
             return;
         }
-        Http::flash('ok', $r['new'] ? 'LINE の取り込みを Mac に頼みました。1分以内に始まり、数分で届きます' : 'もう頼んであります（' . date('G:i', strtotime($r['at'])) . '）。届くまで待ってください');
+        Http::flash('ok', $r['new'] ? 'LINE の取込を依頼しました。1分以内に開始し、数分で反映されます' : '取込は依頼済です（' . date('G:i', strtotime($r['at'])) . '）。反映までお待ちください');
         Http::back();
     }
 
@@ -42,13 +42,13 @@ final class Imports
     {
         $f = $_FILES['files'] ?? null;
         if (!is_array($f) || !is_array($f['name'] ?? null) || $f['name'] === [] || ($f['name'][0] ?? '') === '') {
-            throw new UserError('ファイルを選んでください');
+            throw new UserError('ファイルを選択してください');
         }
         $ok = 0;
         foreach ($f['name'] as $i => $name) {
             $name = basename((string) $name);
             if (($f['error'][$i] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'][$i])) {
-                Http::flash('error', '「' . $name . '」を受け取れませんでした（大きすぎるか、途中で切れた）');
+                Http::flash('error', '「' . $name . '」を受け付けられませんでした（容量超過または転送の中断）');
                 continue;
             }
             try {
@@ -58,7 +58,7 @@ final class Imports
                     $msg .= sprintf('（前の取り込みから変わった所 %d）', $r['changed']);
                 }
                 if ($r['unlinked'] ?? 0) {
-                    $msg .= sprintf('。台帳に結べない名前 %d', $r['unlinked']);
+                    $msg .= sprintf('。氏名照合待ち %d件', $r['unlinked']);
                 }
                 Http::flash('ok', $msg);
                 foreach ($r['notes'] ?? [] as $n) {
@@ -76,7 +76,7 @@ final class Imports
     /** フォームで届いた写真・PDF を見る（領収書・請求書） */
     public static function formFile(string $id): void
     {
-        $f = Db::one('SELECT * FROM form_files WHERE id = ?', [(int) $id]) ?? throw new UserError('そのファイルはありません');
+        $f = Db::one('SELECT * FROM form_files WHERE id = ?', [(int) $id]) ?? throw new UserError('該当するファイルがありません');
         $abs = rtrim((string) Config::get('storage_dir'), '/') . '/' . $f['path'];
         if (!is_file($abs)) {
             Http::notFound();

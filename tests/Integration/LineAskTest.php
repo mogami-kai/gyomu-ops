@@ -17,11 +17,11 @@ final class LineAskTest extends DbTestCase
         $this->assertTrue($a['new']);
         $this->assertFalse($b['new'], '待っている間に押しても1つだけ');
         $this->assertSame('wait', LineAsk::state()['st']);
-        $this->assertStringStartsWith('LINE 頼んだ', LineAsk::state()['word']);
+        $this->assertStringStartsWith('LINE 依頼済', LineAsk::state()['word']);
 
         $got = LineAsk::poll(['step' => 'skip', 'why' => '人が使っている（20秒前に操作）', 'at' => date('Y-m-d H:i:s')]);
         $this->assertNotNull($got);
-        $this->assertSame('LINE 取り込み中（見送り：人が使っている（20秒前に操作））', LineAsk::state()['word'], 'Mac が見送った訳が出る');
+        $this->assertSame('LINE 取込中（保留：人が使っている（20秒前に操作））', LineAsk::state()['word'], 'Mac が見送った訳が出る');
         $this->assertNotNull(LineAsk::poll([]), '届くまでは次に見に来た時も頼みを返す（やり直し）');
 
         Db::exec("INSERT INTO imports (kind, file_name, sha256, summary, created_at) VALUES ('line', 'line-sync', SHA2(RAND(), 256), '{}', ?)", [date('Y-m-d H:i:s', time() + 1)]);
@@ -36,7 +36,7 @@ final class LineAskTest extends DbTestCase
         LineAsk::ask(null);
         $s = LineAsk::state();
         $this->assertSame('bad', $s['st']);
-        $this->assertSame('LINE 頼んだ・Mac が止まっている', $s['word']);
+        $this->assertSame('LINE 依頼済・Mac 停止中', $s['word']);
 
         Db::exec('UPDATE line_asks SET asked_at = ?', [date('Y-m-d H:i:s', strtotime('-3 hours'))]);
         $this->assertNull(LineAsk::open(), '2時間たった頼みは待たない');

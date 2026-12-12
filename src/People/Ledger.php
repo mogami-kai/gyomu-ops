@@ -32,7 +32,7 @@ final class Ledger
     {
         $name = trim((string) preg_replace('/[\s\x{3000}]+/u', ' ', $name));
         if (self::key($name) === '') {
-            throw new \InvalidArgumentException('名前が空です');
+            throw new \InvalidArgumentException('氏名が未入力です');
         }
         return Db::insert(
             'INSERT INTO people (name, name_key, kana, company, work_style, origin_station, phone) VALUES (?, ?, ?, ?, ?, ?, ?)',

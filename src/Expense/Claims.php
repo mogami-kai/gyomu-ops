@@ -134,6 +134,7 @@ final class Claims
             $l['hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] === 'person'));
             $l['co_hotels'] = array_values(array_filter($all, fn($h) => $h['paid_by'] !== 'person'));
             $fill = $l['person_id'] !== null ? ($fills[$l['person_id'] . '|' . Store::key($l['store'])] ?? []) : [];
+            $l['fill'] = $fill;
             if (($fill['toll'] ?? '') !== '' && empty($l['lean'])) {
                 [$l['toll'], $l['toll_from']] = [min((int) $fill['toll'], (int) $l['express']), '事務入力'];
             }
@@ -193,7 +194,7 @@ final class Claims
                 }
             }
             $l['prev_origin'] = $l['person_id'] !== null ? ($before[$l['person_id']] ?? null) : null;
-            $out[] = self::judge($l, $shiftDays[$l['who']] ?? []);
+            $out[] = self::judge(self::override($l), $shiftDays[$l['who']] ?? []);
         }
         usort($out, fn($a, $b) => [$a['area'] === '関信越' ? 0 : 1, Store::key($a['store']), self::roleOrder($a['role']), $a['name']]
             <=> [$b['area'] === '関信越' ? 0 : 1, Store::key($b['store']), self::roleOrder($b['role']), $b['name']]);
@@ -411,6 +412,34 @@ final class Claims
         return $l;
     }
 
+    /** 一覧の編集で事務が入れた数（日数・運賃・宿）。申請の値より先に使う */
+    public const EDIT = ['days' => '出勤日数', 'rail' => '電車', 'bus' => 'バス', 'taxi' => 'タクシー', 'express' => '特急・有料道路', 'nights' => '泊数', 'hotel_amt' => '宿泊費'];
+
+    private static function override(array $l): array
+    {
+        $f = $l['fill'] ?? [];
+        foreach (['days', 'rail', 'bus', 'taxi', 'express'] as $k) {
+            if (($f[$k] ?? '') !== '' && ($k !== 'days' || $l['source'] !== 'shiftalk')) {
+                [$l[$k], $l[$k . '_from']] = [(int) $f[$k], '事務入力'];
+            }
+        }
+        if (isset($l['toll']) && $l['toll'] !== null) {
+            $l['toll'] = min((int) $l['toll'], (int) $l['express']);
+        }
+        if (($f['nights'] ?? '') !== '') {
+            $l['nights'] = (int) $f['nights'];
+        }
+        if (($f['hotel_amt'] ?? '') !== '') {
+            $total = (int) $f['hotel_amt'];
+            $l['hotel_amt'] = $total;
+            $l['own_hotel'] = max(0, $total - (int) $l['co_amt']);
+            $l['pay']['person'] = $l['own_hotel'];
+            $l['hotel'] = $l['hotel'] || $total > 0;
+            $l['hotel_from'] = '事務入力';
+        }
+        return $l;
+    }
+
     /** 事務が前に入れた値（役割など）。同じ人の次の週に先に出す */
     public static function lastFill(int $pid, string $item): string
     {
@@ -607,7 +636,7 @@ final class Claims
         $hard = [];
         $soft = [];
         if ($l['person_id'] === null) {
-            $hard[] = '名前「' . $l['name'] . '」が台帳の誰か決まっていない（結べない名前で結ぶ）';
+            $hard[] = '名前「' . $l['name'] . '」が台帳の誰か決まっていない（氏名照合で照合する）';
         }
         if ($l['area'] === Store::UNKNOWN) {
             $hard[] = '店舗「' . $l['store'] . '」の地域が分からない（首都圏か関信越かを選ぶ。決まるまでどのファイルにも入らない）';

@@ -108,7 +108,7 @@ final class Auth
             $tooBig = $_POST === [] && $bytes > 0 && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $bytes;
             http_response_code($tooBig ? 413 : 400);
             View::page('エラー', 'error', ['message' => $tooBig
-                ? '送ったファイルが大きすぎて受け取れませんでした（' . ini_get('post_max_size') . 'B まで）。'
+                ? 'ファイルの容量が上限を超えたため受け付けられませんでした（' . ini_get('post_max_size') . 'B まで）。'
                 : '画面の有効期限が切れました。前の画面に戻り、読み込み直してからやり直してください。', 'bare' => self::$user === null]);
             exit;
         }

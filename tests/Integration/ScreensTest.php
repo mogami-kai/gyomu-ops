@@ -9,7 +9,6 @@ use App\Forms\FormInbox;
 use App\Import\Importer;
 use App\People\Ledger;
 use App\Web\Controllers\Files;
-use App\Web\Controllers\Home;
 use App\Web\Controllers\People;
 use App\Web\Controllers\Shift;
 
@@ -59,32 +58,6 @@ final class ScreensTest extends DbTestCase
         $this->assertSame(['none', 'none', 'none'], array_column($due, 'state'));
     }
 
-    public function testHomeKeepsUnsentFilesUntilMarkedEvenWhenLate(): void
-    {
-        Ledger::add('青木 健');
-        FormInbox::accept(['form' => 'travel', 'response_id' => 't1', 'email' => null, 'submitted_at' => '2026-12-07 10:00:00', 'answers' => [
-            '名前' => '青木 健', '案件先' => 'フロンチャー', '稼働店舗' => 'ジョーシン 太田イオンモール店', '稼働開始日' => '2026-12-03', '稼働終了日' => '2026-12-05',
-            '出勤した日数' => '3', '役割' => 'クローザー', '起点（自宅の最寄り駅）' => 'A駅', '終点（店の最寄り駅）' => 'B駅', '片道の運賃（電車＋バス）' => '500',
-            '電車の合計' => '3000', 'バスの合計' => '0', 'タクシーの合計' => '0', '新幹線・特急・有料道路などの合計' => '0', 'ホテルに泊まりましたか' => '泊まっていない']]);
-        FormInbox::accept(['form' => 'travel', 'response_id' => 't2', 'email' => null, 'submitted_at' => '2026-11-30 10:00:00', 'answers' => [
-            '名前' => '青木 健', '案件先' => 'フロンチャー', '稼働店舗' => 'ジョーシン 太田イオンモール店', '稼働開始日' => '2026-11-26', '稼働終了日' => '2026-11-28',
-            '出勤した日数' => '3', '役割' => 'クローザー', '起点（自宅の最寄り駅）' => 'A駅', '終点（店の最寄り駅）' => 'B駅', '片道の運賃（電車＋バス）' => '500',
-            '電車の合計' => '3000', 'バスの合計' => '0', 'タクシーの合計' => '0', '新幹線・特急・有料道路などの合計' => '0', 'ホテルに泊まりましたか' => '泊まっていない']]);
-        Db::exec("INSERT INTO imports (kind, file_name, sha256, created_at) VALUES ('shiftalk', 'a', REPEAT('0', 64), '2026-12-07 09:00:00')");
-        $text = fn(string $day) => array_column(Home::files($day), 1);
-
-        $this->assertSame(['関信越 費用報告書（12月1週まで）を作る（12/10（木）午前まで）'], $text('2026-12-08'), '使い始める前が期限の 11月4週・11月の r6 は出さない');
-        $this->assertSame(['関信越 費用報告書（12月1週まで）を作る（遅れ・12/10（木）午前まで）'], $text('2026-12-14'), '月曜を過ぎても消えない');
-        $this->assertSame([
-            '関信越 費用報告書（12月1週まで）を作る（12/10（木）午前まで）',
-            '関信越 実費明細r6 12月を作る（月末まで）',
-        ], array_map(fn($s) => str_replace('遅れ・', '', $s), $text('2026-12-28')), '月末の4日前から月のファイル。首都圏は申請が無いので出さない');
-        $this->assertContains('関信越 実費明細r6 12月を作る（遅れ・月末まで）', $text('2027-01-05'), '月が変わっても消えない');
-
-        Db::exec("INSERT INTO outputs (kind, period, file_name, path, sha256, submitted_at) VALUES ('kr', '2026-12-1', 'x', 'x', REPEAT('0', 64), '2026-12-10 09:00:00')");
-        $this->assertSame([], $text('2026-12-14'), '出した印で消える');
-    }
-
     public function testLineStopIsShownAfterTwoHours(): void
     {
         $u = new \ReflectionProperty(\App\Web\Auth::class, 'user');
@@ -121,30 +94,6 @@ final class ScreensTest extends DbTestCase
             '増えた：西田 翔（D店）2,000円',
             '抜けた：森 奏（C店）1,000円',
         ], \App\Output\Due::changes($was, $now));
-    }
-
-    public function testHomeAsksForReceiptPhotosBeforeLineLosesThem(): void
-    {
-        Ledger::add('岡 陸');
-        Db::exec("INSERT INTO imports (kind, file_name, sha256, created_at) VALUES ('shift', 'x', REPEAT('0', 64), '2026-12-01 09:00:00')");
-        FormInbox::accept(['form' => 'travel', 'response_id' => 'k1', 'email' => null, 'submitted_at' => '2026-12-07 10:00:00', 'answers' => [
-            '名前' => '岡 陸', '案件先' => 'フロンチャー', '稼働店舗' => 'ジョーシン 太田イオンモール店', '稼働開始日' => '2026-12-03', '稼働終了日' => '2026-12-05',
-            '出勤した日数' => '3', '役割' => 'クローザー', '起点（自宅の最寄り駅）' => 'A駅', '終点（店の最寄り駅）' => 'B駅', '片道の運賃（電車＋バス）' => '500',
-            '電車の合計' => '3000', 'バスの合計' => '0', 'タクシーの合計' => '1800', '新幹線・特急・有料道路などの合計' => '0', 'ホテルに泊まりましたか' => '泊まっていない']]);
-        $todo = Home::receipts('2026-12-08');
-        $this->assertCount(1, $todo);
-        $this->assertStringStartsWith('領収書の写真がまだ 1件', $todo[0][1]);
-        $this->assertSame('/prep?m=2026-12', $todo[0][2]);
-        $this->assertSame('warn', $todo[0][4]);
-        $this->assertSame('bad', Home::receipts('2026-12-28')[0][4], '月末が近いと赤');
-
-        FormInbox::accept(['form' => 'receipt', 'response_id' => 'k2', 'email' => null, 'submitted_at' => '2026-12-08 10:00:00', 'answers' => [
-            '誰の分か（名前）' => '岡 陸', '案件先' => 'フロンチャー', '稼働店舗' => 'ジョーシン 太田イオンモール店', '種類' => 'タクシー', '利用した日' => '2026-12-04', '金額（税込）' => '1800']]);
-        $pk = (int) Db::value("SELECT id FROM form_responses WHERE response_id = 'k2'");
-        file_put_contents("{$this->tmp}/files/k2.jpg", 'x');
-        Db::exec('INSERT INTO form_files (response_pk, question, file_id, name, mime, bytes, sha256, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [$pk, '写真', 'k2', 'k2.jpg', 'image/jpeg', 1, hash('sha256', 'x'), 'k2.jpg']);
-        $this->assertSame([], Home::receipts('2026-12-08'), '写真が届けば消える');
     }
 
     public function testDuplicateClaimsUseTheNewestUntilTheOfficePicksOne(): void
@@ -217,7 +166,7 @@ final class ScreensTest extends DbTestCase
             $st[$e['name']] = [$e['st'], $e['short']];
         }
         $this->assertSame(['chk', '金額相違'], $st['青木 健'], '片道×往復×日と合わない＝要確認');
-        $this->assertSame(['ng', '起点か終点が空'], $st['岡 陸'], '起点が空＝不足（ファイルが止まる）');
+        $this->assertSame(['ng', '区間未入力'], $st['岡 陸'], '起点が空＝不足（ファイルが止まる）');
         $this->assertSame(['ng', '申請なし'], $st['西田 翔']);
         $this->assertSame(['open' => 3, 'ng' => 2, 'chk' => 1], array_intersect_key($d['sum'], ['open' => 0, 'ng' => 0, 'chk' => 0]));
         $this->assertSame('12月3週', $d['later']['label'], 'まだ始まっていない週は一覧に混ぜない');

@@ -66,9 +66,10 @@ final class LineNames
             if ($cur === null) {
                 continue;
             }
-            if (preg_match('/^(DL|CL)\s*:/u', $line, $r)) {
+            // GL・CH の行も役割の切り替え（前の DL・CL のままにしない）
+            if (preg_match('/^(DL|CL|GL|CH)\s*:/u', $line, $r)) {
                 $role = $r[1];
-                $line = (string) preg_replace('/^(DL|CL)\s*:\s*/u', '', $line);
+                $line = (string) preg_replace('/^(DL|CL|GL|CH)\s*:\s*/u', '', $line);
             }
             if (!preg_match_all(self::NAME, $line, $ms, PREG_SET_ORDER)) {
                 continue;

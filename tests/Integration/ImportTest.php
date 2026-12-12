@@ -45,6 +45,7 @@ final class ImportTest extends DbTestCase
             '2,2026/12/4,2026/12/4,fro011,上田 空,鉄道,JR,熊谷,高崎線,太田,往復,1240,,ディレクター,群）ジョーシン太田店',
         ]));
         $this->assertSame(2, $r2['changed']);
+        $this->assertStringContainsString('前の取り込みにいた 1人がこのファイルに無いため、同じ店・期間のその人の行は外しました（森 奏）', implode("\n", $r2['notes']), '人で絞った書き出しに気づける');
         $this->assertSame(2, (int) Db::value('SELECT COUNT(*) FROM shiftalk_rows WHERE current = 1'));
         $this->assertSame(2380, (int) Db::value('SELECT SUM(amount) FROM shiftalk_rows WHERE current = 1'));
         // 店で絞って書き出したファイル：ほかの店（太田）の行は消さない

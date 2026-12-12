@@ -50,6 +50,12 @@ final class Shiftalk
         if ($kept !== []) {
             $notes[] = 'このファイルに無い店 ' . count($kept) . '店は、前の取り込みのまま残した（' . implode('・', $kept) . '）。シフトークで消した店なら、全店で書き出して入れ直す';
         }
+        // 人で絞って書き出したファイルだと、同じ店・期間のほかの人が外れる：誰が外れたかを出す（全員分を入れ直せば戻る）
+        $gone = array_diff(array_unique(array_column($old, 'name_key')), array_map(fn($r) => Ledger::key($r[2]), $rows));
+        if ($gone !== []) {
+            $names = array_values(array_unique(array_column(array_filter(Db::all("SELECT raw_name, name_key FROM shiftalk_rows WHERE current = 0 AND kind = ? AND the_date BETWEEN ? AND ? AND store IN ({$in})", [$short, $from, $to, ...$stores]), fn($o) => in_array($o['name_key'], $gone, true)), 'raw_name')));
+            $notes[] = '前の取り込みにいた ' . count($gone) . '人がこのファイルに無いため、同じ店・期間のその人の行は外しました（' . implode('・', $names) . '）。人で絞って書き出したファイルなら、全員分で書き出して入れ直してください';
+        }
         $unlinked = [];
         $seen = [];
         foreach ($rows as [$d, $store, $name, $code, $amount, $data]) {

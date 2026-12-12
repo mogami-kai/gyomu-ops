@@ -169,8 +169,7 @@ final class ShutokenTest extends DbTestCase
         $this->travel('r2', '北野 楓', 'ビックカメラ 立川店', []);
         $nov = Claims::week('2026-12-1@2026-11')['lines'];
         $this->assertCount(1, $nov);
-        $this->assertStringNotContainsString('月をまたいでいる', implode(' ', $nov[0]['hard']), '10/31 先方「首都圏は一括でOK」');
-        $this->assertStringContainsString('首都圏は始めの月に一括', implode(' ', $nov[0]['why']));
+        $this->assertStringContainsString('月をまたいでいる', implode(' ', $nov[0]['hard']), '首都圏も月で分ける（内訳書は日にちで書き、日数＝終了日−開始日＋1。作ると止まるのを、作る前に出す）');
         $this->travel('r3', '岡 陸', 'ジョーシン 太田イオンモール店', ['稼働開始日' => '2026-11-29', '稼働終了日' => '2026-12-01', '出勤した日数' => '3']);
         $kan = array_values(array_filter(Claims::week('2026-11-4')['lines'], fn($l) => $l['area'] === '関信越'));
         $this->assertStringContainsString('月をまたいでいる', implode(' ', $kan[0]['hard']), '関信越は月で分ける');

@@ -184,7 +184,17 @@ final class Claims
                 $l['receipts'][] = $r;
             }
             if (!empty($l['hotel_rc']) && $l['hotels'] === []) {
-                $sum = array_sum(array_map(fn($r) => Receipts::field($r['kind']) === 'hotel_amt' && in_array($r['paid'], ['person', ''], true) ? (int) $r['amount'] : 0, $l['receipts']));
+                // 何人分かの1枚は1人分が分からない・同じ日と額の2枚は二重かもしれない：自動では入れない
+                $one = [];
+                foreach ($l['receipts'] as $r) {
+                    if (Receipts::field($r['kind']) === 'hotel_amt' && in_array($r['paid'], ['person', ''], true)) {
+                        $l['hotel_shared'] = !empty($l['hotel_shared']) || $r['people'] > 1;
+                        if ($r['people'] === 1) {
+                            $one[$r['date'] . '|' . $r['amount']] = (int) $r['amount'];
+                        }
+                    }
+                }
+                $sum = empty($l['hotel_shared']) ? array_sum($one) : 0;
                 if ($sum > 0) {
                     $l['hotel_amt'] = $l['own_hotel'] = $sum;
                     $l['hotel_amt'] += $l['co_amt'];
@@ -719,7 +729,8 @@ final class Claims
             }
             if ($l['hotel'] && !$l['hotel_amt'] && !$l['co_hotel']) {
                 $hard[] = $l['old'] ? '宿泊費がまだ（旧フォームに欄が無い。宿の領収書を見て、行を開いて入れる。ほとんどは会社が払った宿）'
-                    : (!empty($l['hotel_rc']) ? '宿泊費がまだ（フォームでは聞かない。宿の領収書が届けばその額が入る）' : '泊まったのに宿泊費が 0（会社が取った宿なら「' . self::CO_HOTEL . '」を選ぶ）');
+                    : (!empty($l['hotel_shared']) ? '宿泊費がまだ（宿の領収書が何人分かまとめた1枚。1人分の額を、行を開いて入れる）'
+                    : (!empty($l['hotel_rc']) ? '宿泊費がまだ（フォームでは聞かない。宿の領収書が届けばその額が入る）' : '泊まったのに宿泊費が 0（会社が取った宿なら「' . self::CO_HOTEL . '」を選ぶ）'));
             }
             if ($l['co_hotel'] && $l['co_hotels'] === []) {
                 $soft[] = sprintf('会社が取った宿の額がまだ（%d泊。領収書を見て、行を開いて入れる。ほかの人の行にまとめたなら確認済みにする）', $l['nights']);

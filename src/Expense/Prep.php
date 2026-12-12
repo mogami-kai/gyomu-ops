@@ -342,7 +342,7 @@ final class Prep
         $more = array_merge(array_map(fn($s) => ['ng', $s], array_filter($l['hard'] ?? [], [self::class, 'isStay'])), array_map(fn($s) => ['chk', $s], array_filter($l['soft'] ?? [], [self::class, 'isStay'])));
         [$st, $say] = match (true) {
             !$l['hotel'] => ['ng', '宿がまだ（' . $hint . '）'],
-            $amt === 0 => $l['co_hotel'] ? ['chk', '会社が取った宿の額がまだ'] : ['ng', !empty($l['old']) ? '宿がまだ（旧フォームに宿泊費の欄が無い。領収書から入れる）' : '宿泊費がまだ'],
+            $amt === 0 => $l['co_hotel'] ? ['chk', '会社が取った宿の額がまだ'] : ['ng', !empty($l['old']) ? '宿がまだ（旧フォームに宿泊費の欄が無い。領収書から入れる）' : (!empty($l['hotel_shared']) ? '宿泊費がまだ（領収書が何人分かまとめた物。1人分の額を入れる）' : '宿泊費がまだ')],
             $rc === [] && !$entered => ['chk', '領収書が無い（「領収書の提出」か LINE の写真で）'],
             $rc === [] => ['ok', '領収書を見て事務が入力'],
             $shared => ['chk', '領収書が何人分かまとめた物'],

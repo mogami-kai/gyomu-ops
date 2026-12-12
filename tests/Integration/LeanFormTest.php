@@ -150,6 +150,38 @@ final class LeanFormTest extends DbTestCase
         $this->assertSame([], preg_grep('/^宿泊費/u', $k['hard']), implode("\n", $k['hard']));
     }
 
+    private function hotelReceipt(string $id, string $who, string $day, string $amount): void
+    {
+        FormInbox::accept(['form' => 'receipt', 'response_id' => $id, 'email' => '', 'submitted_at' => '2026-12-07 11:00:00', 'answers' => [
+            '誰の分か（名前）' => $who, '稼働店舗' => 'ビックカメラ 立川店', '利用した日' => $day, '用途' => 'ホテル', '金額（税込）' => $amount]]);
+        $pk = (int) \App\Db::value('SELECT id FROM form_responses WHERE response_id = ?', [$id]);
+        \App\Db::exec('INSERT INTO form_files (response_pk, question, file_id, name, mime, bytes, sha256, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$pk, '写真', $id, $id . '.pdf', 'application/pdf', 10, hash('sha256', $id), $id . '.pdf']);
+    }
+
+    public function testThreeFormHotelReceiptIsNotCountedTwiceOrForEveryone(): void
+    {
+        Ledger::add('木村 葵');
+        Ledger::add('上田 空');
+        $stay = ['ホテルに泊まりましたか' => '泊まった（自分で払った）', '泊数' => '2', 'ホテルと店の間の片道運賃' => '200'];
+        $this->travel('n1', '木村 葵', 'ビックカメラ 立川店', $stay);
+        $this->travel('n2', '上田 空', 'ビックカメラ 立川店', $stay);
+        $this->hotelReceipt('rc1', '木村 葵', '2026-12-03', '15000');
+        $this->hotelReceipt('rc2', '木村 葵', '2026-12-03', '15000');
+        $this->hotelReceipt('rc3', '上田 空、木村 葵', '2026-12-03', '30000');
+
+        $l = $this->lines();
+        $this->assertSame([0, 0], [$l['木村 葵']['hotel_amt'], $l['上田 空']['hotel_amt']], '何人分かの1枚があると、1人分が分からないので自動では入れない');
+        $this->assertCount(1, preg_grep('/^宿泊費がまだ（宿の領収書が何人分か/u', $l['上田 空']['hard']), implode("\n", $l['上田 空']['hard']));
+        $this->assertTrue(Prep::hotelOffice(Prep::hotel($l['上田 空'])), '事務が入れる（本人には催促しない）');
+
+        \App\Db::exec("DELETE ff FROM form_files ff JOIN form_responses r ON r.id = ff.response_pk WHERE r.response_id = 'rc3'");
+        \App\Db::exec("DELETE FROM form_responses WHERE response_id = 'rc3'");
+        $k = $this->lines()['木村 葵'];
+        $this->assertSame([15000, 15000], [$k['hotel_amt'], $k['pay']['person']], '同じ日・同じ額の2枚は1回だけ数える');
+        $this->assertCount(1, preg_grep('/^領収書の重複の疑い/u', $k['soft']), implode("\n", $k['soft']));
+    }
+
     public function testOfficeFillsWhatTheFormDoesNotAsk(): void
     {
         $pid = Ledger::add('上田 空');

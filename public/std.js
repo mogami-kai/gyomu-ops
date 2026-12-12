@@ -254,7 +254,7 @@
       for (const x of $$('[data-cnt]')) x.textContent = k[x.dataset.cnt] || '';
       $('#q').value = F.q;
       heads().forEach((h, i) => { const b = $('.fh', h); if (b) { b.classList.toggle('on', F.cf.has(i)); b.dataset.sort = F.sort?.i === i ? F.sort.dir : ''; } });
-      $('#fclr').hidden = F.cf.size === 0 && !F.sort;
+      $('#fclr').hidden = F.cf.size === 0 && !F.sort && !F.file;
       const empty = $('#empty');
       empty.hidden = n > 0;
       empty.textContent = rows().length === 0 ? '当月の申請はありません。' : F.file || F.cf.size || F.q ? '該当する行はありません。' : (F.tab === 'open' ? '承認前の行はありません。' : '承認済の行はありません。');

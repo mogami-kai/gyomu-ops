@@ -41,7 +41,7 @@ final class People
         View::page('人財台帳', 'people', ['rows' => $rows, 'n' => $n, 'q' => $q, 'view' => $t, 'unlinked' => (int) Db::value('SELECT COUNT(*) FROM unlinked_names')], 'people');
     }
 
-    /** 氏名とメールアドレスを直す（メールは足すだけ。別の人に付いているメールは付けない） */
+    /** 氏名とメールアドレスを直す（メールは足す・外す。別の人に付いているメールは付けない） */
     public static function edit(string $id): void
     {
         $p = Ledger::find((int) $id) ?? throw new UserError('該当者が人財台帳に登録されていません');
@@ -56,8 +56,12 @@ final class People
                 Ledger::relink(Ledger::key($name), (int) $id);
             }
         }
+        $have = array_column(Db::all('SELECT email FROM person_emails WHERE person_id = ?', [(int) $id]), 'email');
+        foreach (array_intersect(array_map('strval', (array) ($_POST['drop'] ?? [])), $have) as $m) {
+            Ledger::dropEmail((int) $id, $m);
+        }
         $mail = Http::post('email');
-        if ($mail !== '' && !str_contains((string) Db::value('SELECT GROUP_CONCAT(email) FROM person_emails WHERE person_id = ?', [(int) $id]), Ledger::email($mail))) {
+        if ($mail !== '' && !in_array(Ledger::email($mail), $have, true)) {
             if (!str_contains($mail, '@') || !Ledger::linkEmail((int) $id, $mail, 'manual')) {
                 Http::flash('error', 'このメールアドレスは登録できませんでした（形式が違うか、別の人に登録済です）');
                 Http::redirect('/people?q=' . rawurlencode(Http::query('q')));

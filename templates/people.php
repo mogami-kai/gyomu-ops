@@ -35,6 +35,7 @@
         <?= csrf_field() ?>
         <label>氏名 <input name="name" value="<?= h($p['name']) ?>" required></label>
         <label>メールアドレス追加 <input name="email" type="email" placeholder="例 name@example.com"></label>
+        <?php foreach (array_filter(explode("\n", (string) $p['emails'])) as $em): ?><label class="drop"><input type="checkbox" name="drop[]" value="<?= h($em) ?>"> <?= h($em) ?> を外す</label><?php endforeach; ?>
         <button class="primary">保存</button>
       </form>
     </td></tr>

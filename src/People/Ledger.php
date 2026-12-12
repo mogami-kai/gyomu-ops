@@ -212,6 +212,29 @@ final class Ledger
     }
 
     /** 名前の形が同じで、まだ誰にも結んでいない行をこの人に結ぶ */
+    /** 間違えて付けたメールを外す：そのメールで結んでいた答えも外し、名前で同じ人と分かる物だけ結び直す。ほかは氏名照合へ */
+    public static function dropEmail(int $personId, string $email): void
+    {
+        $p = Db::one('SELECT name_key FROM people WHERE id = ?', [$personId]);
+        if ($p === null) {
+            return;
+        }
+        Db::tx(function () use ($personId, $email, $p): void {
+            $raws = array_unique(array_column(Db::all('SELECT raw_name FROM form_responses WHERE email = ? AND person_id = ?', [$email, $personId]), 'raw_name'));
+            Db::exec('DELETE FROM person_emails WHERE email = ? AND person_id = ?', [$email, $personId]);
+            Db::exec('UPDATE form_responses SET person_id = NULL, updated_at = updated_at WHERE email = ? AND person_id = ?', [$email, $personId]);
+            self::relink((string) $p['name_key'], $personId);
+            foreach (Db::all('SELECT alias_key FROM person_aliases WHERE person_id = ?', [$personId]) as $a) {
+                self::relink((string) $a['alias_key'], $personId);
+            }
+            foreach ($raws as $raw) {
+                if ((int) Db::value('SELECT COUNT(*) FROM form_responses WHERE email = ? AND raw_name = ? AND person_id IS NULL', [$email, $raw]) > 0) {
+                    self::noteUnlinked((string) $raw, 'form', 'メールを外した');
+                }
+            }
+        });
+    }
+
     public static function relink(string $nameKey, int $personId): void
     {
         foreach (['shift_entries', 'shiftalk_rows'] as $t) {
